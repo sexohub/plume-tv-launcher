@@ -73,10 +73,9 @@ internal fun MainActivity.wallpaperChoices(forDark: Boolean): List<Pair<String, 
 // Light gets a soft white (the light ground colour), not #FFFFFF: pure white glares on a TV.
 internal fun MainActivity.plainWallpaper(forDark: Boolean) = if (forDark) "plain:Pure black" else "plain:Soft white"
 
-/** Bundled offline wallpapers, in Built-in order; the first is the default. Sizes are 3840×2160 WebP at quality 90. */
+/** Bundled offline wallpapers, in Built-in order; the first is the default. 3840×2160 WebP at quality 90. */
 internal val BUNDLED_WALLPAPERS: List<Pair<String, Int>> = listOf(
     "res:Alpine Dusk" to R.drawable.wall_default, // defjerov5_3840x2160.webp
-    "res:Alpine Dusk 2" to R.drawable.wall_default_2, // defpyekp_2560x1440.webp (same picture for now)
 )
 internal const val DEFAULT_WALLPAPER = "res:Alpine Dusk"
 
@@ -90,7 +89,7 @@ internal fun MainActivity.movedWallpaper(choice: String): String {
     val file = choice.removePrefix("pack:")
     if (choice.startsWith("pack:") && packFileName(file) && File(packDir(), file).isFile) return choice
     return when (choice) {
-        "res:Rockies", "res:Rockies (day)", "res:Rockies (dusk)" -> DEFAULT_WALLPAPER
+        "res:Alpine Dusk 2", "res:Rockies", "res:Rockies (day)", "res:Rockies (dusk)" -> DEFAULT_WALLPAPER
         "res:Mist (day)", "res:Porcelain Dunes",
         "pack:niteroi.webp", "pack:valencia-mist.webp", "pack:muralla-roja.webp",
         "pack:porcelain-dunes.webp", "pack:glacier-silk.webp", "pack:rose-limestone.webp",
