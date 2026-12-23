@@ -95,9 +95,21 @@ internal fun choreographExpansion(expansion: Float): ExpansionPhases {
     val e = expansion.coerceIn(0f, 1f)
     val collapse = 1f - e
     return ExpansionPhases(
-        contentAlpha = (1f - collapse / 0.2f).coerceIn(0f, 1f),
-        widen = ((e - 0.6f) / 0.4f).coerceIn(0f, 1f),
-        shrink = ((collapse - 0.35f) / 0.65f).coerceIn(0f, 1f),
+        contentAlpha = when {
+            e >= 1f -> 1f
+            e <= 0.8f -> 0f
+            else -> (1f - collapse / 0.2f).coerceIn(0f, 1f)
+        },
+        widen = when {
+            e >= 1f -> 1f
+            e <= 0.6f -> 0f
+            else -> ((e - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        },
+        shrink = when {
+            e <= 0f -> 1f
+            collapse <= 0.35f -> 0f
+            else -> ((collapse - 0.35f) / 0.65f).coerceIn(0f, 1f)
+        },
         travel = (4f * e * collapse).coerceIn(0f, 1f),
     )
 }

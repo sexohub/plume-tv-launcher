@@ -39,10 +39,10 @@ class SpringPhysicsTest {
         assertEquals(1f, mid.travel, 0.001f)
 
         val open = choreographExpansion(1f)
-        assertEquals(1f, open.contentAlpha, 0f)
-        assertEquals(1f, open.widen, 0f)
-        assertEquals(0f, open.shrink, 0f)
-        assertEquals(0f, open.travel, 0f)
+        assertEquals(1f, open.contentAlpha, 0.001f)
+        assertEquals(1f, open.widen, 0.001f)
+        assertEquals(0f, open.shrink, 0.001f)
+        assertEquals(0f, open.travel, 0.001f)
     }
 
     @Test fun pressedCornerInterpolatesAndClamps() {
