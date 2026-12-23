@@ -383,7 +383,7 @@ class MainActivity : Activity() {
         homeCards = WatchRow(this, layout.watchRow, layout.watchTitle, layout.watchScroll)
         homeTop = TopRow(this, layout.topBar, layout.topIcons)
         allApps = layout.allApps ?: findViewById(R.id.allApps)
-        // A new install starts with the dark theme, Material Glass, and the bundled Rockies wallpaper.
+        // A new install starts with the dark theme, Material Glass, and the bundled Alpine Dusk wallpaper.
         val info = packageManager.getPackageInfo(packageName, 0)
         if (info.firstInstallTime == info.lastUpdateTime && !prefs.contains("wp_light") && !prefs.contains("wp_dark"))
             prefs.edit().putString("theme", "dark").putString("glass_style", glassKey(MATERIAL))

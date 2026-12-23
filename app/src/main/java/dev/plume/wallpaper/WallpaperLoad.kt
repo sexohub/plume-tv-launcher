@@ -73,18 +73,24 @@ internal fun MainActivity.wallpaperChoices(forDark: Boolean): List<Pair<String, 
 // Light gets a soft white (the light ground colour), not #FFFFFF: pure white glares on a TV.
 internal fun MainActivity.plainWallpaper(forDark: Boolean) = if (forDark) "plain:Pure black" else "plain:Soft white"
 
-/** Bundled offline default wallpaper matching the Material Glass preview. */
-internal const val DEFAULT_WALLPAPER = "res:Rockies"
+/** Bundled offline wallpapers, in Built-in order; the first is the default. Sizes are 3840×2160 WebP at quality 90. */
+internal val BUNDLED_WALLPAPERS: List<Pair<String, Int>> = listOf(
+    "res:Alpine Dusk" to R.drawable.wall_default, // defjerov5_3840x2160.webp
+    "res:Alpine Dusk 2" to R.drawable.wall_default_2, // defpyekp_2560x1440.webp (same picture for now)
+)
+internal const val DEFAULT_WALLPAPER = "res:Alpine Dusk"
+
+internal fun bundledWallpaperRes(choice: String): Int? = BUNDLED_WALLPAPERS.firstOrNull { it.first == choice }?.second
 
 internal fun MainActivity.currentWallpaper(forDark: Boolean = dark) =
     prefs.getString(if (forDark) "wp_dark" else "wp_light", null)?.let { movedWallpaper(it) } ?: DEFAULT_WALLPAPER
 
-/** Keep installed pack photos; only unavailable legacy choices fall back to a plain colour (or Rockies). */
+/** Keep installed pack photos; only unavailable legacy choices fall back to a plain colour (or the bundled default). */
 internal fun MainActivity.movedWallpaper(choice: String): String {
     val file = choice.removePrefix("pack:")
     if (choice.startsWith("pack:") && packFileName(file) && File(packDir(), file).isFile) return choice
     return when (choice) {
-        "res:Rockies (day)", "res:Rockies (dusk)" -> DEFAULT_WALLPAPER
+        "res:Rockies", "res:Rockies (day)", "res:Rockies (dusk)" -> DEFAULT_WALLPAPER
         "res:Mist (day)", "res:Porcelain Dunes",
         "pack:niteroi.webp", "pack:valencia-mist.webp", "pack:muralla-roja.webp",
         "pack:porcelain-dunes.webp", "pack:glacier-silk.webp", "pack:rose-limestone.webp",
@@ -464,8 +470,8 @@ internal inline fun MainActivity.decodeWallpaperBitmap(allowUhd: Boolean, decode
 
 internal fun MainActivity.decodeWallpaper(choice: String, allowUhd: Boolean = false): Bitmap? {
     if (choice.startsWith("plain:")) return null
+    bundledWallpaperRes(choice)?.let { res -> return fitWallpaper(allowUhd) { resources.openRawResource(res) } }
     return when {
-        choice == DEFAULT_WALLPAPER -> fitWallpaper(allowUhd) { resources.openRawResource(R.drawable.wall_rockies) }
         choice == Bing.CHOICE -> fitWallpaper(allowUhd) { Bing.file(this).inputStream() }
         choice == ShowsWall.CHOICE -> {
             ShowsWall.migrate(this)
@@ -540,8 +546,8 @@ internal fun MainActivity.decodeWallpaperThumb(choice: String, forDark: Boolean,
         return decode(BitmapFactory.Options().apply { inSampleSize = dev.plume.ui.sampleSizeFor(bounds.outWidth, wide) })
     }
     fun file(f: File): Bitmap? = if (f.isFile) sampled { BitmapFactory.decodeFile(f.path, it) } else null
+    bundledWallpaperRes(choice)?.let { res -> return sampled { BitmapFactory.decodeResource(resources, res, it) } }
     return when {
-        choice == DEFAULT_WALLPAPER -> sampled { BitmapFactory.decodeResource(resources, R.drawable.wall_rockies, it) }
         choice == Bing.CHOICE -> file(Bing.file(this))
         choice == ShowsWall.CHOICE -> file(ShowsWall.file(this))
         choice.startsWith("file:") -> file(File(wallpaperDir(), choice.removePrefix("file:")))

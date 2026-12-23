@@ -262,7 +262,7 @@ internal fun MainActivity.pickBuiltIn(forDark: Boolean, focusOn: String? = null,
     var active = true
     val current = currentWallpaper(forDark)
     val missing = packCatalog.filter { !File(packDir(), it.file).isFile }
-    val choices = listOf(DEFAULT_WALLPAPER) + packFiles().map { "pack:$it" } + plainWallpaper(forDark)
+    val choices = BUNDLED_WALLPAPERS.map { it.first } + packFiles().map { "pack:$it" } + plainWallpaper(forDark)
     val get = if (missing.isEmpty()) emptyList() else listOf(
         Tile(getString(R.string.get_wallpaper_pack, packSize(missing)), icon = R.drawable.ms_photo_library, help = R.string.help_wallpaper_pack) {
             downloadPack(missing) { if (it) refreshPackPage?.invoke() }

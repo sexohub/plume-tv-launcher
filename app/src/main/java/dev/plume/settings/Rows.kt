@@ -30,7 +30,7 @@ import dev.plume.ui.panelShadow
 import dev.plume.ui.label
 import dev.plume.ui.OptionArt
 import dev.plume.ui.dp
-import dev.plume.wallpaper.DEFAULT_WALLPAPER
+import dev.plume.wallpaper.bundledWallpaperRes
 import dev.plume.wallpaper.decodeWallpaperThumb
 import dev.plume.wallpaper.glassActive
 import dev.plume.wallpaper.glassLook
@@ -348,7 +348,7 @@ internal fun MainActivity.wallpaperThumb(choice: String, forDark: Boolean, big: 
         setImageResource(R.drawable.ms_wallpaper)
         setColorFilter(look.ink(.4f))
         // Fixed pictures keep their copy at each width, so a page opened again shows them at once; Bing, shows and folders change.
-        val cacheable = choice == DEFAULT_WALLPAPER || listOf("pack:", "file:", "video:", "photo:").any { choice.startsWith(it) }
+        val cacheable = bundledWallpaperRes(choice) != null || listOf("pack:", "file:", "video:", "photo:").any { choice.startsWith(it) }
         var requested = false
         fun show(bmp: Bitmap) {
             scaleType = ImageView.ScaleType.CENTER_CROP
