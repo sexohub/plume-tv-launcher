@@ -76,6 +76,8 @@ internal fun MainActivity.plainWallpaper(forDark: Boolean) = if (forDark) "plain
 /** Bundled offline wallpapers, in Built-in order; the first is the default. 3840×2160 WebP at quality 90. */
 internal val BUNDLED_WALLPAPERS: List<Pair<String, Int>> = listOf(
     "res:Alpine Dusk" to R.drawable.wall_default, // defjerov5_3840x2160.webp
+    "res:Aftermath" to R.drawable.wall_aftermath, // defgwvk8e_3840x2160.webp
+    "res:Game Night" to R.drawable.wall_game_night, // defk8rgd6_3840x2160.webp
 )
 internal const val DEFAULT_WALLPAPER = "res:Alpine Dusk"
 
