@@ -94,6 +94,13 @@ internal fun watchStep(at: Int, key: Int, count: Int): Int {
 /** How many cards of at least [min] px (with [gap] between) fit in [width], clamped to 1..[max]: the row adapts to its box. */
 internal fun fitAcross(width: Int, min: Int, gap: Int, max: Int): Int = ((width + gap) / (min + gap)).coerceIn(1, max)
 
+/**
+ * Pixel width to decode a poster at: the carousel's wide art when it has one, else the widest card in the row.
+ * Taken from the laid-out box, not dp: a 4K panel has twice the card pixels of a 1080p one at the same density.
+ */
+internal fun posterDecodeWidth(boxWidth: Int, across: Int, gap: Int, carouselWide: Int): Int =
+    if (carouselWide > 0) carouselWide.coerceAtLeast(1) else shareWidth(boxWidth, across, gap, 0).coerceAtLeast(1)
+
 /** The narrowest a Continue-watching card may get, in dp: a box too narrow for four at this width shows fewer, bigger cards. */
 internal const val CARD_MIN_DP = 180
 
@@ -112,7 +119,7 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
     internal var switching = false // the next list is another source of the same row: its cards are swapped in place
     internal val loading = java.util.Collections.synchronizedSet(HashSet<String>())
     internal var cardsPage = false
-    /** Poster decode width in px; 0 is the card row's default. The carousel asks for art wide enough for its wide panel. */
+    /** Poster decode width in px; 0 is the card row's default (its widest card). The carousel asks for art wide enough for its wide panel. */
     internal var posterWide = 0
 
     /** Where the new content of a source change comes from: +1 right or below, -1 left or above (the key's direction). */
@@ -757,7 +764,9 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
         }
     }
 
-    private fun decodePoster(uri: String) = if (posterWide > 0) a.decode(uri, posterWide, exact = true) else a.decode(uri)
+    private fun posterWidth(): Int = with(a) { posterDecodeWidth(gridWidth(), cardsAcross(), dp(look.space.gridGap), posterWide) }
+
+    private fun decodePoster(uri: String) = a.decode(uri, posterWidth(), exact = true)
 
     /** A poster is in the cache: each card that wants it shows it, whichever load fetched it. */
     internal fun posterArrived(uri: String) {

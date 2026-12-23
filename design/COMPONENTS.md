@@ -244,7 +244,8 @@ white text with shadow; the text stays hidden until a panel is half open, then f
 interruptible animator, no layout while moving: the panels on the way are laid out wide once, then moved and
 clipped; at rest each panel is laid out at the width it shows. The selection stays wide when focus leaves and is centred where the row allows.
 Up to five dots below with a sliding indicator; none for one show. Posters use the same cache and loader, decoded
-once at the wide panel's art width (RGB_565) and centre-cropped for both shapes.
+in RGB_565 at the row card's laid-out pixel width (so 4K panels and unusual densities stay sharp), or once at
+the carousel's wide-panel art width and centre-cropped for both shapes.
 - **Implementation and source:** `HomeBuilder.kt:356-379`,
   `home/WatchRow.kt:93-789`, `home/ShowRows.kt:7-75`, carousel `home/Carousel.kt`.
 - **Preferred/supported dimensions:**

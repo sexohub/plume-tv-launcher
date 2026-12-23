@@ -552,7 +552,9 @@ internal fun MainActivity.showPhotoPreview(preview: PhotoPreview) {
     if (preview.layer.visibility == View.VISIBLE) preview.controls.text = getString(R.string.wall_loading_photo)
     io.execute {
         val color = if (photo.startsWith("plain:")) if (dark) DARK_BG else 0xFFF3F5F7.toInt() else null
-        val bitmap = if (color == null) runCatching { decodeWallpaper(photo) }.getOrNull() else null
+        // The preview is an ImageView: UHD pays off only when the window itself is 4K (not on a 1080p UI layer).
+        val allowUhd = resources.displayMetrics.widthPixels >= UHD_WIDTH && supportsUhdWallpaper()
+        val bitmap = if (color == null) decodeWallpaperBitmap(allowUhd) { decodeWallpaper(photo, it) } else null
         ui.post {
             if (isDestroyed || photoPreview !== preview || generation != preview.generation) return@post
             if (bitmap == null && color == null) {

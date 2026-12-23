@@ -465,11 +465,7 @@ internal inline fun MainActivity.decodeWallpaperBitmap(allowUhd: Boolean, decode
 internal fun MainActivity.decodeWallpaper(choice: String, allowUhd: Boolean = false): Bitmap? {
     if (choice.startsWith("plain:")) return null
     return when {
-        choice == DEFAULT_WALLPAPER -> BitmapFactory.decodeResource(
-            resources,
-            R.drawable.wall_rockies,
-            BitmapFactory.Options().apply { inScaled = false },
-        )
+        choice == DEFAULT_WALLPAPER -> fitWallpaper(allowUhd) { resources.openRawResource(R.drawable.wall_rockies) }
         choice == Bing.CHOICE -> fitWallpaper(allowUhd) { Bing.file(this).inputStream() }
         choice == ShowsWall.CHOICE -> {
             ShowsWall.migrate(this)
@@ -534,9 +530,44 @@ internal fun MainActivity.decodeMediaPhoto(id: Long, allowUhd: Boolean = false):
     return fitWallpaper(allowUhd) { contentResolver.openInputStream(uri) ?: throw IOException("gone: $uri") }
 }
 
-internal fun MainActivity.mediaPhotoThumb(id: Long, big: Boolean): Bitmap? {
+/** A settings-tile copy of [choice], decoded just wide enough for a view [targetPx] pixels across. */
+internal fun MainActivity.decodeWallpaperThumb(choice: String, forDark: Boolean, targetPx: Int): Bitmap? {
+    val wide = targetPx.coerceAtLeast(1)
+    fun sampled(decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decode(bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return decode(BitmapFactory.Options().apply { inSampleSize = dev.plume.ui.sampleSizeFor(bounds.outWidth, wide) })
+    }
+    fun file(f: File): Bitmap? = if (f.isFile) sampled { BitmapFactory.decodeFile(f.path, it) } else null
+    return when {
+        choice == DEFAULT_WALLPAPER -> sampled { BitmapFactory.decodeResource(resources, R.drawable.wall_rockies, it) }
+        choice == Bing.CHOICE -> file(Bing.file(this))
+        choice == ShowsWall.CHOICE -> file(ShowsWall.file(this))
+        choice.startsWith("file:") -> file(File(wallpaperDir(), choice.removePrefix("file:")))
+        choice.startsWith("pack:") -> file(File(packDir(), choice.removePrefix("pack:")))
+        choice.startsWith("video:") -> File(wallpaperDir(), choice.removePrefix("video:")).takeIf { it.isFile }?.let { videoPoster(it) }?.let { p ->
+            val w = minOf(wide, p.width)
+            Bitmap.createScaledBitmap(p, w, maxOf(1, w * p.height / p.width), true).also { if (it !== p) p.recycle() }
+        }
+        choice.startsWith("photo:") -> choice.substringAfter(':').toLongOrNull()?.let { mediaPhotoThumb(it, wide) }
+        choice.startsWith("folder:") -> {
+            val ids = folderPhotos(contentResolver, choice)
+            val active = choice == currentWallpaper(forDark)
+            val selected = if (active) savedPhotoSelection() else emptySet()
+            val id = prefs.getLong(photoKey(forDark), -1).takeIf { active && it in ids }
+                ?: ids.firstOrNull { selected.isEmpty() || it in selected }
+            id?.let { mediaPhotoThumb(it, wide) }
+        }
+        else -> null
+    }
+}
+
+/** A MediaStore photo thumbnail at least [wide] px across (or the platform's mini thumbnail before Android 10). */
+internal fun MainActivity.mediaPhotoThumb(id: Long, wide: Int): Bitmap? {
     val uri = ContentUris.withAppendedId(PHOTOS, id)
-    val size = if (big) android.util.Size(dp(186), dp(105)) else android.util.Size(dp(112), dp(68))
+    val w = wide.coerceAtLeast(1)
+    val size = android.util.Size(w, maxOf(1, w * 9 / 16))
     if (Build.VERSION.SDK_INT >= 29) return contentResolver.loadThumbnail(uri, size, null)
     @Suppress("DEPRECATION")
     return MediaStore.Images.Thumbnails.getThumbnail(contentResolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null)

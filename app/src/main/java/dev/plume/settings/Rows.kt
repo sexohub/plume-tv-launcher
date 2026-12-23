@@ -2,7 +2,6 @@ package dev.plume.settings
 
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -31,20 +30,10 @@ import dev.plume.ui.panelShadow
 import dev.plume.ui.label
 import dev.plume.ui.OptionArt
 import dev.plume.ui.dp
-import dev.plume.wallpaper.Bing
-import dev.plume.wallpaper.ShowsWall
 import dev.plume.wallpaper.DEFAULT_WALLPAPER
-import dev.plume.wallpaper.currentWallpaper
-import dev.plume.wallpaper.folderPhotos
+import dev.plume.wallpaper.decodeWallpaperThumb
 import dev.plume.wallpaper.glassActive
 import dev.plume.wallpaper.glassLook
-import dev.plume.wallpaper.mediaPhotoThumb
-import dev.plume.wallpaper.packDir
-import dev.plume.wallpaper.photoKey
-import dev.plume.wallpaper.savedPhotoSelection
-import dev.plume.wallpaper.videoPoster
-import dev.plume.wallpaper.wallpaperDir
-import java.io.File
 import dev.plume.MainActivity.Companion.AREA_ALL
 import dev.plume.MainActivity.Companion.AREA_CLOCK
 import dev.plume.MainActivity.Companion.AREA_APPS
@@ -344,7 +333,7 @@ internal fun MainActivity.artChoices(kind: String, options: List<Pair<String, In
     return box to paint
 }
 
-/** A small picture of a wallpaper (plain ones are their colour), decoded small off the UI thread; [big] for the hero card. */
+/** A small picture of a wallpaper (plain ones are their colour), decoded off the UI thread at the tile's own pixel width; [big] for the hero card. */
 internal fun MainActivity.wallpaperThumb(choice: String, forDark: Boolean, big: Boolean = false) = ImageView(this).apply {
     background = GradientDrawable().apply {
         cornerRadius = dp(if (big) 14 else 8).toFloat()
@@ -358,50 +347,38 @@ internal fun MainActivity.wallpaperThumb(choice: String, forDark: Boolean, big: 
         setPadding(dp(10), dp(6), dp(10), dp(6))
         setImageResource(R.drawable.ms_wallpaper)
         setColorFilter(look.ink(.4f))
-    }
-    // Fixed pictures keep their small copy, so a grid opened again shows them at once; Bing, shows and folders change.
-    val key = "$choice|$big".takeIf { listOf("pack:", "file:", "video:", "photo:").any { choice.startsWith(it) } }
-    val cached = key?.let { thumbCache.get(it) }
-    if (cached != null) {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        setPadding(0, 0, 0, 0)
-        clearColorFilter()
-        setImageBitmap(cached)
-    } else if (!choice.startsWith("plain:")) io.execute {
-        val bmp = key?.let { thumbCache.get(it) } ?: try {
-            // 1920 px wide comes out 120 for a row, 480 for the hero card
-            val small = BitmapFactory.Options().apply { inSampleSize = if (big) 4 else 16 }
-            when {
-                choice == DEFAULT_WALLPAPER -> BitmapFactory.decodeResource(resources, R.drawable.wall_rockies, small)
-                choice == Bing.CHOICE -> BitmapFactory.decodeFile(Bing.file(this@wallpaperThumb).path, small)
-                choice == ShowsWall.CHOICE -> BitmapFactory.decodeFile(ShowsWall.file(this@wallpaperThumb).path, small)
-                choice.startsWith("file:") -> BitmapFactory.decodeFile(File(wallpaperDir(), choice.removePrefix("file:")).path, small)
-                choice.startsWith("pack:") -> BitmapFactory.decodeFile(File(packDir(), choice.removePrefix("pack:")).path, small)
-                choice.startsWith("video:") -> File(wallpaperDir(), choice.removePrefix("video:")).takeIf { it.isFile }?.let { videoPoster(it) }?.let { p ->
-                    val w = if (big) 480 else 160
-                    Bitmap.createScaledBitmap(p, w, maxOf(1, w * p.height / p.width), true).also { if (it !== p) p.recycle() }
-                }
-                choice.startsWith("photo:") -> choice.substringAfter(':').toLongOrNull()?.let { mediaPhotoThumb(it, big) }
-                choice.startsWith("folder:") -> {
-                    val ids = folderPhotos(contentResolver, choice)
-                    val active = choice == currentWallpaper(forDark)
-                    val selected = if (active) savedPhotoSelection() else emptySet()
-                    val id = prefs.getLong(photoKey(forDark), -1).takeIf { active && it in ids }
-                        ?: ids.firstOrNull { selected.isEmpty() || it in selected }
-                    id?.let { mediaPhotoThumb(it, big) }
-                }
-                else -> null
-            }
-        } catch (e: Exception) {
-            null
-        }
-        if (bmp != null && key != null) thumbCache.put(key, bmp)
-        if (bmp != null) ui.post {
-            if (isDestroyed) return@post
+        // Fixed pictures keep their copy at each width, so a page opened again shows them at once; Bing, shows and folders change.
+        val cacheable = choice == DEFAULT_WALLPAPER || listOf("pack:", "file:", "video:", "photo:").any { choice.startsWith(it) }
+        var requested = false
+        fun show(bmp: Bitmap) {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setPadding(0, 0, 0, 0)
             clearColorFilter()
             setImageBitmap(bmp)
+        }
+        // Decode only once the box has its real pixel width: a fixed sample size left tiles soft on 4K panels and non-TV densities.
+        addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val wide = right - left
+            if (requested || wide <= 0) return@addOnLayoutChangeListener
+            requested = true
+            val key = "$choice|$wide".takeIf { cacheable }
+            val cached = key?.let { thumbCache.get(it) }
+            if (cached != null) {
+                show(cached)
+                return@addOnLayoutChangeListener
+            }
+            io.execute {
+                val bmp = try {
+                    decodeWallpaperThumb(choice, forDark, wide)
+                } catch (e: Exception) {
+                    null
+                }
+                if (bmp != null && key != null) thumbCache.put(key, bmp)
+                if (bmp != null) ui.post {
+                    if (isDestroyed) return@post
+                    show(bmp)
+                }
+            }
         }
     }
 }

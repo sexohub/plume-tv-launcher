@@ -16,6 +16,8 @@ Put changes that are not released under `## Unreleased`. Rename that heading to 
 
 ## Unreleased
 
+- **Sharp art on 4K.** Continue Watching posters and wallpaper pictures now use the full pixels of the card or tile.
+- Fixed: the default Rockies wallpaper looked blurry on 4K TVs. It now uses a 4K picture.
 - **Theme packs.** Give your home screen a new layout. Select **Style → Theme pack**, then select **Rail** or **Wall**.
 - **Rail** puts your apps in a column on the left. **Continue Watching** sits on the right.
 - **Wall** shows your apps in a grid. Press Down to see **Continue Watching**.

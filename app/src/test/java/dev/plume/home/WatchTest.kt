@@ -65,4 +65,15 @@ class WatchTest {
             source("x") to rows(prog("x1", "x", image = null), prog("x2", "x"))), emptySet(), null)
         assertEquals(listOf("img/x2"), cards.ahead)
     }
+
+    @Test fun aPosterIsDecodedAtThePixelWidthOfItsCard() {
+        // 4K panel with a 3744 px box, 4 cards and 32 px gaps: each card is 912 px, not the 440 px dp(220) fallback.
+        assertEquals(912, posterDecodeWidth(3744, 4, 32, 0))
+        // Leftover pixels go to the first cards, so card 0 is the widest and a poster fits any card.
+        assertEquals(917, posterDecodeWidth(3744 + 17, 4, 32, 0))
+        // A narrow box with one card across.
+        assertEquals(300, posterDecodeWidth(300, 1, 32, 0))
+        // The carousel's wide art wins when it has one.
+        assertEquals(960, posterDecodeWidth(3744, 4, 32, 960))
+    }
 }

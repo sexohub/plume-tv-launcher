@@ -57,6 +57,13 @@ internal fun MainActivity.pill(text: String, small: Boolean = false, onClick: ()
     setOnClickListener { onClick() }
 }
 
+/** Largest power-of-two sample that leaves at least [wide] pixels across an image [sourceWidth] pixels wide. */
+internal fun sampleSizeFor(sourceWidth: Int, wide: Int): Int {
+    var sample = 1
+    while (wide > 0 && sourceWidth / (sample * 2) >= wide) sample *= 2
+    return sample
+}
+
 /**
  * Downsamples to at least [wide] px across (halved while it stays that wide). [config] RGB_565 keeps a dozen card posters near 1-2 MB; ARGB is for large art.
  * [exact] also scales the decode down to [wide] itself, for big art where a power of two can leave nearly twice the pixels.
@@ -65,8 +72,7 @@ fun Context.decode(uri: String, wide: Int = dp(220), config: Bitmap.Config = Bit
     val bytes = openStream(uri).use { it.readBytes() }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= wide) sample *= 2
+    val sample = sampleSizeFor(bounds.outWidth, wide)
     val opts = BitmapFactory.Options().apply {
         inSampleSize = sample
         inPreferredConfig = config
