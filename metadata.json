@@ -1,0 +1,6 @@
+{
+  "name": "Plume Launcher — Material Glass",
+  "description": "Vista previa interactiva de Plume Launcher con el sistema óptico Material Glass predeterminado: refracción biselada, aberración cromática y bordes Fresnel en tiempo real.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
