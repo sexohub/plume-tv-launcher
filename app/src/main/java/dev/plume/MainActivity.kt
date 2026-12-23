@@ -156,6 +156,7 @@ import dev.plume.wallpaper.glassLook
 import dev.plume.wallpaper.RetainedWallpaper
 import dev.plume.wallpaper.loadWallpaper
 import dev.plume.wallpaper.glassActive
+import dev.plume.wallpaper.DEFAULT_WALLPAPER
 import dev.plume.wallpaper.currentWallpaper
 import dev.plume.wallpaper.updateFeatured
 import dev.plume.wallpaper.wallpaperPickerOpen
@@ -382,10 +383,12 @@ class MainActivity : Activity() {
         homeCards = WatchRow(this, layout.watchRow, layout.watchTitle, layout.watchScroll)
         homeTop = TopRow(this, layout.topBar, layout.topIcons)
         allApps = layout.allApps ?: findViewById(R.id.allApps)
-        // A new install starts with the light theme and Material Glass.
+        // A new install starts with the dark theme, Material Glass, and the bundled Rockies wallpaper.
         val info = packageManager.getPackageInfo(packageName, 0)
         if (info.firstInstallTime == info.lastUpdateTime && !prefs.contains("wp_light") && !prefs.contains("wp_dark"))
-            prefs.edit().putString("theme", "light").putString("glass_style", glassKey(MATERIAL)).apply()
+            prefs.edit().putString("theme", "dark").putString("glass_style", glassKey(MATERIAL))
+                .putString("wp_light", DEFAULT_WALLPAPER).putString("wp_dark", DEFAULT_WALLPAPER)
+                .putBoolean("wp_shared", true).apply()
         prefs.edit().apply {
             for (key in listOf("wp_light", "wp_dark")) {
                 val saved = prefs.getString(key, null)
@@ -396,7 +399,7 @@ class MainActivity : Activity() {
         if (!prefs.getBoolean("wp_shared", false)) {
             val wasDark = wantDark()
             val choice = prefs.getString(if (wasDark) "wp_dark" else "wp_light", null)
-                ?: Bing.CHOICE
+                ?: DEFAULT_WALLPAPER
             val photo = prefs.getLong(if (wasDark) "wp_photo_dark" else "wp_photo_light", -1)
             val at = prefs.getLong(if (wasDark) "wp_photo_at_dark" else "wp_photo_at_light", System.currentTimeMillis())
             prefs.edit().putString("wp_light", choice).putString("wp_dark", choice)

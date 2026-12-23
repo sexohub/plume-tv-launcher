@@ -23,7 +23,7 @@ import java.util.Calendar
 import dev.plume.wallpaper.glassLook
 
 /** Light/dark from the launcher's theme setting; shared with the Gallery screensaver. Wallpaper: dark on a dark picture. */
-internal fun prefersDark(prefs: SharedPreferences) = when (prefs.getString("theme", "light")) {
+internal fun prefersDark(prefs: SharedPreferences) = when (prefs.getString("theme", "dark")) {
     "dark" -> true
     "wallpaper" -> prefs.getInt("glass_hue", GLASS_GREY).let { (it shr 16 and 0xFF) * 299 + (it shr 8 and 0xFF) * 587 + (it and 0xFF) * 114 } < 128_000
     "auto" -> autoDark(sunPlace(prefs), System.currentTimeMillis(), Calendar.getInstance().get(Calendar.HOUR_OF_DAY))

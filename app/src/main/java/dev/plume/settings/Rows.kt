@@ -33,6 +33,7 @@ import dev.plume.ui.OptionArt
 import dev.plume.ui.dp
 import dev.plume.wallpaper.Bing
 import dev.plume.wallpaper.ShowsWall
+import dev.plume.wallpaper.DEFAULT_WALLPAPER
 import dev.plume.wallpaper.currentWallpaper
 import dev.plume.wallpaper.folderPhotos
 import dev.plume.wallpaper.glassActive
@@ -371,6 +372,7 @@ internal fun MainActivity.wallpaperThumb(choice: String, forDark: Boolean, big: 
             // 1920 px wide comes out 120 for a row, 480 for the hero card
             val small = BitmapFactory.Options().apply { inSampleSize = if (big) 4 else 16 }
             when {
+                choice == DEFAULT_WALLPAPER -> BitmapFactory.decodeResource(resources, R.drawable.wall_rockies, small)
                 choice == Bing.CHOICE -> BitmapFactory.decodeFile(Bing.file(this@wallpaperThumb).path, small)
                 choice == ShowsWall.CHOICE -> BitmapFactory.decodeFile(ShowsWall.file(this@wallpaperThumb).path, small)
                 choice.startsWith("file:") -> BitmapFactory.decodeFile(File(wallpaperDir(), choice.removePrefix("file:")).path, small)

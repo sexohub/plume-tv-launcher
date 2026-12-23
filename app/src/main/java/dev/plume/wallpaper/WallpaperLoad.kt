@@ -73,19 +73,23 @@ internal fun MainActivity.wallpaperChoices(forDark: Boolean): List<Pair<String, 
 // Light gets a soft white (the light ground colour), not #FFFFFF: pure white glares on a TV.
 internal fun MainActivity.plainWallpaper(forDark: Boolean) = if (forDark) "plain:Pure black" else "plain:Soft white"
 
-internal fun MainActivity.currentWallpaper(forDark: Boolean = dark) =
-    prefs.getString(if (forDark) "wp_dark" else "wp_light", null)?.let { movedWallpaper(it) } ?: Bing.CHOICE
+/** Bundled offline default wallpaper matching the Material Glass preview. */
+internal const val DEFAULT_WALLPAPER = "res:Rockies"
 
-/** Keep installed pack photos; only unavailable legacy choices fall back to a plain colour. */
+internal fun MainActivity.currentWallpaper(forDark: Boolean = dark) =
+    prefs.getString(if (forDark) "wp_dark" else "wp_light", null)?.let { movedWallpaper(it) } ?: DEFAULT_WALLPAPER
+
+/** Keep installed pack photos; only unavailable legacy choices fall back to a plain colour (or Rockies). */
 internal fun MainActivity.movedWallpaper(choice: String): String {
     val file = choice.removePrefix("pack:")
     if (choice.startsWith("pack:") && packFileName(file) && File(packDir(), file).isFile) return choice
     return when (choice) {
-        "res:Rockies (day)", "res:Mist (day)", "res:Porcelain Dunes",
+        "res:Rockies (day)", "res:Rockies (dusk)" -> DEFAULT_WALLPAPER
+        "res:Mist (day)", "res:Porcelain Dunes",
         "pack:niteroi.webp", "pack:valencia-mist.webp", "pack:muralla-roja.webp",
         "pack:porcelain-dunes.webp", "pack:glacier-silk.webp", "pack:rose-limestone.webp",
         "pack:sage-tide.webp", "pack:lilac-haze.webp" -> plainWallpaper(false)
-        "res:Rockies (dusk)", "res:Peak (dusk)", "pack:hemisferic.webp",
+        "res:Peak (dusk)", "pack:hemisferic.webp",
         "pack:light-trails.webp", "pack:t-centralen.webp", "pack:obsidian-dunes.webp",
         "pack:petrol-current.webp", "pack:copper-eclipse.webp", "pack:indigo-ridge.webp",
         "pack:aubergine-fold.webp" -> plainWallpaper(true)
@@ -461,6 +465,11 @@ internal inline fun MainActivity.decodeWallpaperBitmap(allowUhd: Boolean, decode
 internal fun MainActivity.decodeWallpaper(choice: String, allowUhd: Boolean = false): Bitmap? {
     if (choice.startsWith("plain:")) return null
     return when {
+        choice == DEFAULT_WALLPAPER -> BitmapFactory.decodeResource(
+            resources,
+            R.drawable.wall_rockies,
+            BitmapFactory.Options().apply { inScaled = false },
+        )
         choice == Bing.CHOICE -> fitWallpaper(allowUhd) { Bing.file(this).inputStream() }
         choice == ShowsWall.CHOICE -> {
             ShowsWall.migrate(this)

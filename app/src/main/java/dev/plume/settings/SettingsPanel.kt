@@ -374,7 +374,7 @@ internal fun MainActivity.closeLauncherSettings(immediate: Boolean) {
  * main list. Rows are found by name, so adding one never moves the others.
  */
 internal fun MainActivity.renderSettings(at: Int = 0) {
-    val theme = prefs.getString("theme", "light")!!
+    val theme = prefs.getString("theme", "dark")!!
     // The bundled packs the Theme pack row steps through; only a valid pack can be chosen, so a
     // rejected pack never reaches the pref. The name shown is the pack actually loaded.
     val packs = themePacks(assets.list("themes")?.toList().orEmpty(), themeVocab()) { id ->

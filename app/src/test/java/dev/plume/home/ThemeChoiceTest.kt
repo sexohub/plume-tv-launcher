@@ -7,8 +7,8 @@ import org.junit.Test
 
 /** The light/dark choice for the fixed themes and the wallpaper one (Auto needs a place or the clock: see SunTest). */
 class ThemeChoiceTest {
-    @Test fun eachFixedThemeIsWhatItSaysAndAnUnsetOrUnknownOneIsLight() {
-        assertEquals(false, prefersDark(FakePrefs()))
+    @Test fun eachFixedThemeIsWhatItSaysAndAnUnsetOneIsDark() {
+        assertEquals(true, prefersDark(FakePrefs()))
         assertEquals(false, prefersDark(FakePrefs().apply { values["theme"] = "light" }))
         assertEquals(true, prefersDark(FakePrefs().apply { values["theme"] = "dark" }))
         assertEquals(false, prefersDark(FakePrefs().apply { values["theme"] = "sunset" }))
