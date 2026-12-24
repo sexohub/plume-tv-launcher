@@ -11,7 +11,6 @@ import dev.plume.MainActivity.Companion.ROW_ALIGN
 import dev.plume.MainActivity.Companion.EDIT_KEYS
 import dev.plume.MainActivity.Companion.HDMI
 import dev.plume.MainActivity.Companion.INK_MARK
-import android.animation.ValueAnimator
 import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.Color
@@ -319,7 +318,7 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             (appRow as? GridLayout)?.columnCount = columns // after removeAllViews: GridLayout rejects a count below its children's
             val hidden = rowHiddenSet()
             val nameMode = rowNames()
-            val useRowLens = items == Items.ROW && !isBannerStyle(iconStyle()) && glassActive() && look.glass.active == MATERIAL && ValueAnimator.areAnimatorsEnabled()
+            val useRowLens = items == Items.ROW && !isBannerStyle(iconStyle()) && glassActive() && look.glass.active == MATERIAL
             if (useRowLens) glass.ownRowLens(appRow)
             val tiles = sortedApps().filter { inRow(it.pkg, hidden, it.extra) }.map {
                 // A banner in an icon-size column fills the line, as its picture carries the name.

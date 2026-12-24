@@ -1117,7 +1117,7 @@ internal class GlassLayer(context: Context) : View(context) {
             glintX = rect.centerX()
             until = maxOf(until, now + GLINT_WAIT + GLINT_MS)
         }
-        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        if (!material && !android.animation.ValueAnimator.areAnimatorsEnabled()) return
         val t = glintAt(now - glintSince) ?: return
         val band = rect.width() * 0.35f
         unit.setScale(band, 1f)

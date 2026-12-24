@@ -17,7 +17,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.animation.ValueAnimator
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
@@ -392,6 +391,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
     v.elevation = if (card) dp(2).toFloat() else 0f
     v.isFocusable = true
     v.isClickable = true
+    v.defaultFocusHighlightEnabled = false
     v.setOnLongClickListener { if (!holdFired) fireHold(v); true }
 
     val motion = MaterialTileMeta(radius.toFloat(), lift, rise, top, shadow, frosted, card)
@@ -400,7 +400,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
     // Focus can land before the first layout (cold start, re-render, recreation): finish the lift once measured.
     var pendingFocus: View.OnLayoutChangeListener? = null
     fun useMaterialMotion(): Boolean =
-        glassActive() && look.glass.active == MATERIAL && ValueAnimator.areAnimatorsEnabled()
+        glassActive() && look.glass.active == MATERIAL
     fun usesRowLens(parent: ViewGroup?): Boolean =
         useMaterialMotion() && parent != null && parent === homeApps.host && !isBannerStyle(homeApps.iconStyle())
 
@@ -475,7 +475,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
     v.setOnFocusChangeListener { _, focused ->
         val rowLens = usesRowLens(v.parent as? ViewGroup)
         sheenLayer.alpha = if (focused && !rowLens) 255 else 0
-        if (rowLens && card && frosted && v.backgroundTintList == null) {
+        if (rowLens && card && v.backgroundTintList == null) {
             v.background = null
         } else if (card && dark) {
             v.background = rimCard(radius, focused, frosted = frosted)
@@ -613,7 +613,6 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
     private fun isRowLensHost(parent: ViewGroup): Boolean =
         activity.glassActive() &&
             activity.look.glass.active == MATERIAL &&
-            ValueAnimator.areAnimatorsEnabled() &&
             parent === activity.homeApps.host &&
             !isBannerStyle(activity.homeApps.iconStyle())
 
@@ -654,8 +653,9 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
 
             if (rowLens) {
                 val launch = pendingLaunch
-                val launchTimedOut = launch != null && (SystemClock.uptimeMillis() - pendingLaunchAtMs) >= 220L
-                if (launch != null && (lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD || launchTimedOut)) {
+                val launchElapsed = if (launch != null) SystemClock.uptimeMillis() - pendingLaunchAtMs else 0L
+                val launchReady = launch != null && ((lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD && launchElapsed >= 180L) || launchElapsed >= 300L)
+                if (launchReady) {
                     pendingLaunch = null
                     pendingLaunchAtMs = 0L
                     lensPressing = false
@@ -738,7 +738,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     val rig = rigs.getOrPut(child) { TileSpringRig(meta.restRadiusPx) }
                     if (child.translationY != 0f) child.translationY = 0f
                     if (child.translationZ != 0f) child.translationZ = 0f
-                    if (meta.card && meta.frosted && child.backgroundTintList == null && child.background != null) {
+                    if (meta.card && child.backgroundTintList == null && child.background != null) {
                         child.background = null
                     }
                     val cx = child.left + child.width * 0.5f

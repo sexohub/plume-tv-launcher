@@ -24,7 +24,6 @@ import dev.plume.setup.homeSetUp
 import dev.plume.setup.startHomeSetup
 import dev.plume.setup.homePopup
 import dev.plume.setup.previewHomeSetup
-import android.animation.ValueAnimator
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
@@ -310,7 +309,7 @@ private class PanelMotionDriver(activity: MainActivity) {
 }
 
 private fun MainActivity.useChoreographedPanel(): Boolean =
-    glassActive() && look.glass.active == MATERIAL && ValueAnimator.areAnimatorsEnabled()
+    glassActive() && look.glass.active == MATERIAL
 
 internal fun MainActivity.openLauncherSettings(at: Int = lastSettings) {
     showPanel()

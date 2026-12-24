@@ -3,7 +3,6 @@ package dev.plume.home
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -240,8 +239,7 @@ internal fun MainActivity.launch(app: App) {
         homeApps.items == Items.ROW &&
         !isBannerStyle(homeApps.iconStyle()) &&
         glassActive() &&
-        look.glass.active == MATERIAL &&
-        ValueAnimator.areAnimatorsEnabled()
+        look.glass.active == MATERIAL
     if (playConnectedGroup) {
         launchWithConnectedGroup(row!!, from!!) { openNow() }
     } else {

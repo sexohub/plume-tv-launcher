@@ -1203,7 +1203,7 @@ class MainActivity : Activity() {
             return true
         }
         val confirm = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER ||
-            e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || e.keyCode == KeyEvent.KEYCODE_BUTTON_A
         if (homeTop.editing && homeTop.topEditKey(e, confirm)) return true
         if (confirm) {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) holdFired = false
