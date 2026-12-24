@@ -275,7 +275,7 @@ internal object IconPacks {
             try {
                 val w = decoded.width
                 val h = decoded.height
-                val scale = minOf(sqrt(area.toDouble() / (w.toLong() * h)), MAX_PACK_BITMAP_SIDE.toFloat() / maxOf(w, h), 1f)
+                val scale = minOf(sqrt(area.toDouble() / (w.toLong() * h)).toFloat(), MAX_PACK_BITMAP_SIDE.toFloat() / maxOf(w, h), 1f)
                 val outW = maxOf(1, (w * scale).toInt())
                 val outH = maxOf(1, (h * scale).toInt())
                 val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
@@ -288,7 +288,7 @@ internal object IconPacks {
         val fallback = sqrt(area.toDouble()).toInt().coerceAtLeast(1)
         val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: fallback
         val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: fallback
-        val scale = minOf(sqrt(area.toDouble() / (w.toLong() * h)), MAX_PACK_BITMAP_SIDE.toFloat() / maxOf(w, h), 1f)
+        val scale = minOf(sqrt(area.toDouble() / (w.toLong() * h)).toFloat(), MAX_PACK_BITMAP_SIDE.toFloat() / maxOf(w, h), 1f)
         val out = Bitmap.createBitmap(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()), Bitmap.Config.ARGB_8888)
         out.setDensity(resources.displayMetrics.densityDpi)
         drawable.setBounds(0, 0, out.width, out.height)
