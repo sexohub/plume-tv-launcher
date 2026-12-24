@@ -15,6 +15,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.SystemClock
@@ -61,11 +62,22 @@ internal fun isBannerStyle(style: String) = style.startsWith("banner")
 internal fun iconStyleOf(stored: String?, oldColour: Boolean) =
     stored?.takeIf { it in ICON_STYLE_KEYS } ?: if (oldColour) "colour" else "mono"
 
-/** [art] is a banner-shaped icon pack picture; it skips the size check, as packs ship small artwork. */
+/**
+ * [art] is a banner-shaped icon pack picture, already decoded for the home tile by [IconPacks].
+ * Raster banners narrower than the tile they will fill fall back to the app's mark instead of being stretched;
+ * scalable (vector/adaptive) artwork has no raster source and stays sharp at any size.
+ */
 internal fun MainActivity.bannerTile(a: App, art: Drawable? = null): View? {
     if (a.pkg.startsWith(HDMI)) return null
     val banner = art ?: homeApps.appBanner(a) ?: return null
-    if (art == null && banner.intrinsicWidth in 1 until homeApps.rowTileWidth(ROW_TILES)) return null
+    // Compare against the tile it will actually fill at the current Size setting, not the Standard tile: a 320×180
+    // banner is sharp at Standard and Large on a 1080p UI, but must fall back to the mark instead of stretching at
+    // Largest (or at a high-density UI). Pack art is already decoded for the tile, so allow the small tolerance of
+    // its per-icon pixel cap before treating it as too small.
+    val targetWidth = homeApps.bannerTargetWidth()
+    val neededWidth = if (art != null && targetWidth != null) targetWidth * 15 / 16 else targetWidth
+    val sourceWidth = banner.rasterSourceWidth()
+    if (neededWidth != null && sourceWidth in 1 until neededWidth) return null
     // Drawn once, centre-cropped, at the tile's exact size: a row of banners then costs ~80 KB each, not the
     // banner's own size, and the full-size banner isn't kept. An icon-size column's width isn't known until layout.
     val w = homeApps.bannerWidth()
@@ -110,6 +122,14 @@ internal fun MainActivity.bannerTile(a: App, art: Drawable? = null): View? {
     return col
 }
 
+/** Width of the raster source in [Drawable], or 0 when the artwork is scalable (vector/adaptive) and never soft. */
+private fun Drawable.rasterSourceWidth(): Int = when (this) {
+    is BitmapDrawable -> bitmap?.width ?: 0
+    is LayerDrawable -> (0 until numberOfLayers).mapNotNull { getDrawable(it)?.rasterSourceWidth()?.takeIf { w -> w > 0 } }.maxOrNull() ?: 0
+    is DrawableWrapper -> drawable?.rasterSourceWidth() ?: 0
+    else -> 0
+}
+
 /** The banner centre-cropped into a 16:9 [w]-wide bitmap, or null when that leaves nothing to draw. */
 private fun bannerBitmap(banner: Drawable, w: Int): Bitmap? {
     val h = w * 9 / 16
@@ -120,7 +140,7 @@ private fun bannerBitmap(banner: Drawable, w: Int): Bitmap? {
     val dw = (bw * scale).toInt()
     val dh = (bh * scale).toInt()
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    (banner as? BitmapDrawable)?.isFilterBitmap = true
+    banner.filterBitmap()
     banner.setBounds((w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh)
     banner.draw(Canvas(bmp))
     return bmp
@@ -164,7 +184,7 @@ internal fun MainActivity.appTile(a: App, labeled: Boolean = true, window: Boole
             wordmarkInset = if (!logo.second) null else if (labeled) dp(28) else (dp(14) * homeApps.rowScale()).toInt(),
             tint = if (onColour && BRAND_COLOURS[a.pkg] != null) Color.WHITE else BRAND_COLOURS[a.pkg]?.takeIf { colour }) { launch(a) }
             .also { if (onColour) BRAND_COLOURS[a.pkg]?.let { c -> it.backgroundTintList = ColorStateList.valueOf(homeApps.deepen(c)) } }
-        else -> cachedGlyph(a)?.let { g ->
+        else -> cachedGlyph(a, labeled)?.let { g ->
             val accent = cachedAccent(a)
             tile(name, g, true, a.pkg, tint = if (onColour && accent != null) Color.WHITE else if (colour) accent else null) { launch(a) }
                 .also { if (onColour && accent != null) it.backgroundTintList = ColorStateList.valueOf(homeApps.deepen(accent)) }
@@ -224,7 +244,7 @@ internal fun MainActivity.tile(label: String?, icon: Drawable, mono: Boolean, ta
         gravity = Gravity.CENTER
     }
     val img = ImageView(this).apply {
-        setImageDrawable(icon.mutate())
+        setImageDrawable(icon.mutate().filterBitmap())
         scaleType = ImageView.ScaleType.FIT_CENTER
         if (mono) {
             setColorFilter(tint ?: fg)
@@ -270,34 +290,77 @@ internal fun MainActivity.tile(label: String?, icon: Drawable, mono: Boolean, ta
     return col
 }
 
+internal const val MAX_GLYPH_RENDER = 768
+
+/** Full pixel size to render a glyph for a display box: 1.25× leaves headroom for focus lift without softening. */
+internal fun glyphRenderSide(boxPx: Int): Int =
+    ((boxPx.coerceAtLeast(1).toLong() * 5 + 3) / 4).coerceAtMost(MAX_GLYPH_RENDER.toLong()).toInt()
+
+/** Second-pass render size after a probe's trimmed symbol is too small: scales by the inverse cropped area, capped. */
+internal fun glyphRefineSide(probeSide: Int, wantedSide: Int): Int {
+    if (probeSide <= 0 || probeSide >= wantedSide) return probeSide
+    val needed = ((wantedSide.toLong() * wantedSide + probeSide - 1) / probeSide)
+        .coerceAtMost(MAX_GLYPH_RENDER.toLong()).toInt()
+    return maxOf(probeSide, needed)
+}
+
+internal data class CachedGlyph(val side: Int, val bitmap: Bitmap?)
+
 /**
  * A mono mark from an adaptive icon's foreground layer (its symbol, without the coloured backplate),
  * cropped to the safe zone. Brightness becomes opacity: the light symbol becomes the mark, and dark
  * details in it (a note inside a circle) become holes, so the mono tint keeps them. Null for old
  * single-layer icons and for photo-like layers that fill the square, which keep the greyscale look.
+ *
+ * Rendered to [targetSide] display pixels; a probe pass measures how much of the safe zone the symbol
+ * actually fills, then a second pass renders larger so small symbols still have enough pixels after
+ * trimming and scaling to the tile ([glyphRefineSide]).
  */
-internal fun MainActivity.glyph(icon: Drawable): Bitmap? {
+internal fun MainActivity.glyph(icon: Drawable, targetSide: Int): Bitmap? {
+    val wanted = targetSide.coerceIn(1, MAX_GLYPH_RENDER)
+    val probe = glyphBitmap(icon, wanted) ?: return null
+    val refined = glyphRefineSide(probe.width, wanted)
+    if (refined <= probe.width) return probe
+    probe.recycle()
+    return glyphBitmap(icon, refined)
+}
+
+private fun MainActivity.glyphBitmap(icon: Drawable, size: Int): Bitmap? {
     val fg = (icon as? AdaptiveIconDrawable)?.foreground ?: return null
-    val size = dp(96) // large, so a small symbol is still sharp after trimming and scaling up
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     // Layers are 108dp with the symbol inside the middle 72dp; drawing at 1.5x crops to that.
+    fg.filterBitmap()
     fg.setBounds(-size / 4, -size / 4, size * 5 / 4, size * 5 / 4)
     fg.draw(Canvas(bmp))
     val px = IntArray(size * size)
     bmp.getPixels(px, 0, size, 0, 0, size, size)
-    if (px.count { Color.alpha(it) > 200 } > px.size * 0.7) { bmp.recycle(); return null } // a picture, not a symbol
-    val alpha = FloatArray(px.size) { i ->
+    var opaque = 0
+    for (c in px) if (Color.alpha(c) > 200) opaque++
+    if (opaque > px.size * 0.7) { bmp.recycle(); return null } // a picture, not a symbol
+    var peak = 0
+    for (i in px.indices) {
         val c = px[i]
-        Color.alpha(c) * (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)) / 255f
+        val a = (Color.alpha(c) * (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)) / 255f).toInt()
+        px[i] = a
+        if (a > peak) peak = a
     }
-    val peak = alpha.max().takeIf { it > 0f } ?: run { bmp.recycle(); return null }
+    if (peak <= 0) { bmp.recycle(); return null }
     // Stretch so the brightest part is fully opaque: an orange symbol shouldn't look dimmer than a white one.
-    for (i in px.indices) px[i] = Color.argb((alpha[i] * 255f / peak).toInt().coerceAtMost(255), 255, 255, 255)
+    var l = size; var r = -1; var t = size; var b = -1
+    for (y in 0 until size) for (x in 0 until size) {
+        val i = y * size + x
+        val a = (px[i] * 255 / peak).coerceAtMost(255)
+        px[i] = Color.argb(a, 255, 255, 255)
+        if (a > 40) {
+            if (x < l) l = x
+            if (x > r) r = x
+            if (y < t) t = y
+            if (y > b) b = y
+        }
+    }
+    if (r < 0) { bmp.recycle(); return null }
     bmp.setPixels(px, 0, size, 0, 0, size, size)
     // Trim to the visible mark (as a square, centred), so small symbols fill the tile like the logos do.
-    val on = px.indices.filter { Color.alpha(px[it]) > 40 }.ifEmpty { bmp.recycle(); return null }
-    val l = on.minOf { it % size }; val r = on.maxOf { it % size }
-    val t = on.minOf { it / size }; val b = on.maxOf { it / size }
     val side = maxOf(r - l, b - t) + 1
     val x = ((l + r + 1 - side) / 2).coerceIn(0, size - side)
     val y = ((t + b + 1 - side) / 2).coerceIn(0, size - side)
@@ -306,10 +369,16 @@ internal fun MainActivity.glyph(icon: Drawable): Bitmap? {
     return cropped
 }
 
-/** glyph() walks every pixel, too slow to redo on each row rebuild; kept per app until the app changes. */
-internal fun MainActivity.cachedGlyph(a: App): Drawable? {
-    val bmp = if (a.pkg in GLYPHS) GLYPHS[a.pkg] else glyph(a.icon).also { GLYPHS[a.pkg] = it }
-    return bmp?.let { BitmapDrawable(resources, it) }
+/** glyph() walks every pixel, too slow to redo on each row rebuild; kept per app and target size until it changes. */
+internal fun MainActivity.cachedGlyph(a: App, labeled: Boolean = false): Drawable? {
+    val side = glyphRenderSide(homeApps.glyphBoxPx(labeled))
+    val cached = GLYPHS[a.pkg]
+    val bmp = if (cached != null && cached.side == side) cached.bitmap else {
+        val made = glyph(a.icon, side)
+        GLYPHS[a.pkg] = CachedGlyph(side, made)
+        made
+    }
+    return bmp?.let { BitmapDrawable(resources, it).filterBitmap() }
 }
 
 /**

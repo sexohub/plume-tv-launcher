@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.LayerDrawable
 import android.os.SystemClock
@@ -12,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import dev.plume.home.IconPacks
+import dev.plume.home.MAX_PACK_ICON_PIXELS
 import java.util.concurrent.CountDownLatch
 
 class IconPackFixtureActivity : Activity()
@@ -39,24 +42,30 @@ class IconPacksCheck(private val runner: Instrumentation) {
         }
         check(IconPacks.discover(context).any { it.pkg == fixture.packageName }) { "Unknown fixture pack was not discovered" }
         val pack = IconPacks.load(context, fixture.packageName, listOf(component, "tv.fixture/tv.fixture.Main", "tv.missing/tv.missing.Main"))
-        check(pack.icons.size == 2)
-        check(pack.icons.values.sumOf { it.byteCount } <= 8 * 1024 * 1024)
-        val wide = pack.icons.getValue(component)
-        check(kotlin.math.abs(wide.width * 9 - wide.height * 16) <= 16) { "Wide artwork lost its aspect ratio" }
-        check(pack.banner(context.resources, component) != null) { "Wide artwork is not used as a banner" }
-        check(Color.alpha(wide.getPixel(0, 0)) == 0) { "Lost transparency" }
+        check(pack.icons.isEmpty()) { "Vector pack artwork should stay scalable, not be rasterized" }
+        val wide = checkNotNull(pack.banner(context.resources, component)) { "Wide artwork is not used as a banner" }
+        check(kotlin.math.abs(wide.intrinsicWidth * 9 - wide.intrinsicHeight * 16) <= 16) { "Wide artwork lost its aspect ratio" }
+        val sample = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888)
+        wide.setBounds(0, 0, 64, 36)
+        wide.draw(Canvas(sample))
+        check(Color.alpha(sample.getPixel(0, 0)) == 0) { "Lost transparency" }
+        sample.recycle()
         check(pack.icon(context.resources, component) is LayerDrawable) { "White artwork lacks contrast backing" }
         check(pack.icon(context.resources, "tv.absent/.Main") == null)
         check(IconPacks.stamp(context, "tv.nonexistent.pack").endsWith(":unavailable"))
 
         // Every external TV pack uses exactly the same resource reader; install them on the test device first.
+        val externalComponents = listOf("com.netflix.ninja/com.netflix.ninja.MainActivity",
+            "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity",
+            "org.videolan.vlc/org.videolan.vlc.StartActivity")
         for (pkg in listOf("dev.projectivy.blueprint.app", "com.hqnscl.minimalist.app", "tv.corebuilds.iconpack")) {
             if (IconPacks.discover(context).none { it.pkg == pkg }) continue
-            val result = IconPacks.load(context, pkg, listOf("com.netflix.ninja/com.netflix.ninja.MainActivity",
-                "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity",
-                "org.videolan.vlc/org.videolan.vlc.StartActivity"))
-            check(result.icons.isNotEmpty()) { "No TV artwork resolved from $pkg" }
+            val result = IconPacks.load(context, pkg, externalComponents)
+            check(externalComponents.any { result.icon(context.resources, it) != null || result.banner(context.resources, it) != null }) {
+                "No TV artwork resolved from $pkg"
+            }
             check(result.icons.values.sumOf { it.byteCount } <= 4 * 1024 * 1024)
+            check(result.icons.values.all { it.byteCount <= MAX_PACK_ICON_PIXELS * 4 }) { "Pack icon exceeds the per-icon cap in $pkg" }
         }
         checkSelection(fixture.packageName)
     }

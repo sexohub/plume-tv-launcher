@@ -136,7 +136,10 @@ Bundled pack reference geometry at 960×540 dp:
 
 Icon styles are user settings: `mono`, `colour`, `banner`, `bannermono`
 (`Tiles.kt:41-49,96-197`). Banner styles use 16:9 app/uploaded/icon-pack art,
-center-cropped; missing/too-small system banners fall back to the normal tile.
+center-cropped; missing banners and raster banners narrower than the tile they
+would fill at the current Size setting (system, uploaded, or raster pack art)
+fall back to the app's mark instead of stretching; scalable vector/adaptive pack
+art is exempt.
 
 **Icon column (`items: "column"` with `iconSize`).** Each app is one full-width
 line: an `iconSize` dp square tile, 8 dp start inset, 4 dp above and below (line
@@ -172,6 +175,12 @@ the existing column behaviour.
     `tileLabelSize` (default 13 sp; Rail/Wall 12 sp).
   - Tile glyph padding: unlabeled 20 dp vertical / 16 dp horizontal × row scale
     (banner fallback 8 dp vertical); labeled tile image height 26 dp.
+  - Raster quality: app icons load from xxxhdpi resources (fallback: app's own
+    icon); mono glyphs render for the current display box with 1.25× focus
+    headroom and cache by package + pixel side; scaled bitmaps enable bilinear
+    filtering. Icon-pack vector/adaptive art stays vector; raster pack art is
+    decoded per icon at display size/density (per-icon cap 768×432 px, no shared
+    shrink as matches grow).
 - **Placement and alignment:** row needs width `fill`/dp/weight in a row (wrap
   refused); column/grid need bounded height (dp, weight in column, fill in row,
   or stack parent). Row `align` (`left`/`centre`/`right`) applies only when tile

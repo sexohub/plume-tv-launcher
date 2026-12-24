@@ -5,12 +5,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
+import android.util.DisplayMetrics
 import android.view.View
 import android.widget.Toast
 import dev.plume.R
@@ -146,12 +148,34 @@ internal fun loadApps(pm: PackageManager, self: String): List<App> {
                 a.loadLabel(pm).toString(),
                 Intent(Intent.ACTION_MAIN).addCategory(category)
                     .setComponent(ComponentName(a.packageName, a.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                a.loadIcon(pm),
-                load = { a.loadIcon(pm) },
+                loadAppIcon(pm, a),
+                load = { loadAppIcon(pm, a) },
                 extra = isExtraApp(category == Intent.CATEGORY_LEANBACK_LAUNCHER, a.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0),
             )
         }
 }
+
+private const val ICON_DENSITY = DisplayMetrics.DENSITY_XXXHIGH
+
+/** Loads an icon resource at xxxhdpi so low-density TV boxes don't hand back tiny bitmaps to stretch. */
+private fun highDensityIcon(pm: PackageManager, app: ApplicationInfo, resId: Int): Drawable? {
+    if (resId == 0) return null
+    return try {
+        pm.getResourcesForApplication(app).getDrawableForDensity(resId, ICON_DENSITY, null)?.filterBitmap()
+    } catch (_: Exception) { null }
+}
+
+internal fun loadAppIcon(pm: PackageManager, info: ActivityInfo): Drawable {
+    val app = info.applicationInfo
+    val resId = info.icon.takeIf { it != 0 } ?: app.icon
+    return highDensityIcon(pm, app, resId) ?: info.loadIcon(pm).filterBitmap()
+}
+
+/** High-density load for screens that only know the package (Continue Watching source marks). */
+internal fun loadPackageIcon(pm: PackageManager, pkg: String): Drawable? = try {
+    val app = pm.getApplicationInfo(pkg, 0)
+    highDensityIcon(pm, app, app.icon) ?: app.loadIcon(pm).filterBitmap()
+} catch (_: Exception) { null }
 
 /**
  * One entry per HDMI port, keyed by the port's input id. A device that names itself over CEC (the PS5 shows up

@@ -129,6 +129,7 @@ import dev.plume.wallpaper.VideoWallpaper
 import dev.plume.wallpaper.wallpaperAfterAuroraRemoval
 import dev.plume.home.BAKED_BUDGET
 import dev.plume.home.BakedCache
+import dev.plume.home.CachedGlyph
 import dev.plume.home.ICON_STYLE_KEYS
 import dev.plume.home.App
 import dev.plume.home.fitInk
@@ -1565,8 +1566,8 @@ class MainActivity : Activity() {
         @Volatile private var APPS: List<App>? = null
         @Volatile private var SOURCES: List<App>? = null
         private var CVTE_SOURCE_PANEL: Intent? = null
-        /** Mono marks made by glyph(), by package; null = icon has no usable symbol. Main thread only. */
-        val GLYPHS = HashMap<String, Bitmap?>()
+        /** Mono marks made by glyph(), by package and target pixel side; bitmap null = icon has no usable symbol. Main thread only. */
+        val GLYPHS = HashMap<String, CachedGlyph>()
         /** accent() colours by package; null = no clear colour. Main thread only. */
         val ACCENTS = HashMap<String, Int?>()
     }

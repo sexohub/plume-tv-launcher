@@ -7,7 +7,11 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.media.ExifInterface
 import android.util.AtomicFile
 import java.io.File
@@ -24,7 +28,7 @@ internal object AppPictures {
 
     fun read(context: Context, pkg: String, banner: Boolean): BitmapDrawable? = try {
         AtomicFile(file(context, pkg, banner)).openRead().use { input ->
-            BitmapFactory.decodeStream(input)?.let { BitmapDrawable(context.resources, it) }
+            BitmapFactory.decodeStream(input)?.let { BitmapDrawable(context.resources, it).filterBitmap() }
         }
     } catch (_: IOException) { null }
 
@@ -92,4 +96,15 @@ internal object AppPictures {
             false
         }
     }
+}
+
+/** Forces bilinear filtering on bitmaps inside a drawable; some TV GPUs otherwise draw scaled icons with hard edges. */
+internal fun <T : Drawable> T.filterBitmap(): T {
+    when (this) {
+        is BitmapDrawable -> isFilterBitmap = true
+        is LayerDrawable -> for (i in 0 until numberOfLayers) getDrawable(i)?.filterBitmap()
+        is AdaptiveIconDrawable -> { foreground?.filterBitmap(); background?.filterBitmap() }
+        is DrawableWrapper -> drawable?.filterBitmap()
+    }
+    return this
 }

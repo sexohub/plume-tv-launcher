@@ -409,6 +409,13 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
         return if (box > 0) minOf(box, refTile(rowTiles())) else null
     }
 
+    /**
+     * The widest a home banner can be at the current setting, even before an icon-size column has measured its
+     * box: that column's banner is capped at [refTile] for the current Size, and a row banner is its tile width.
+     */
+    internal fun bannerTargetWidth(): Int? =
+        bannerWidth() ?: (if (iconSize != null) refTile(rowTiles()) else rowTileWidth()).takeIf { it > 0 }
+
     /** Row tile [index]'s width: [rowTileWidth] plus its leftover pixel, so a run of tiles fills the row exactly. */
     private fun rowWidth(index: Int) = shareWidth(gridWidth(), rowTiles(), a.dp(a.look.space.gridGap), index)
 
@@ -458,16 +465,55 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
     }
 
     /**
-     * Apple TV style: the app's own banner fills the tile, rounded. Only when the banner is at least as wide as a
-     * Standard-size tile, or it would be upscaled and soft (4K); null then, and the tile shows the app's mark as usual.
-     * Large and Largest stretch a banner of that width a little (most are 320 px, Largest is ~400 px on a 1080p TV).
+     * Pixel side of the square an unlabeled/labeled app mark fits in, using the same tile and padding rules as
+     * `tile()`/`renderApps()`. Mono glyphs use it so a small adaptive symbol is rasterized with enough pixels
+     * for the current Size setting instead of a fixed 96 dp canvas.
+     */
+    internal fun glyphBoxPx(labeled: Boolean): Int = with(a) {
+        if (labeled) return@with dp(26)
+        val banner = isBannerStyle(iconStyle())
+        val scale: Float
+        val tileW: Int
+        val tileH: Int
+        val hPad: Int
+        val vPad: Int
+        when {
+            iconRows() -> {
+                val size = iconSize ?: 76
+                scale = size / 76f
+                tileW = dp(size)
+                tileH = tileW
+                hPad = (dp(16) * scale).toInt()
+                vPad = (dp(20) * scale).toInt()
+            }
+            items == Items.ROW -> {
+                tileW = rowTileWidth()
+                scale = tileW.toFloat() / rowTileWidth(ROW_TILES)
+                tileH = if (banner) tileW * 9 / 16 else (dp(76) * scale).toInt()
+                hPad = (dp(16) * scale).toInt()
+                vPad = (dp(if (banner) 8 else 20) * scale).toInt()
+            }
+            else -> {
+                tileW = itemWidth(0).takeIf { it > 0 } ?: maxItem()
+                tileH = if (banner) tileW * 9 / 16 else dp(76)
+                hPad = dp(16)
+                vPad = dp(if (banner) 8 else 20)
+            }
+        }
+        minOf(tileW - 2 * hPad, tileH - 2 * vPad).coerceAtLeast(1)
+    }
+
+    /**
+     * Apple TV style: the app's own banner fills the tile, rounded. A banner narrower than its tile falls back
+     * to the app's mark instead of being stretched (see `bannerTile`); 4K banners are kept at high density.
      */
     internal fun appBanner(app: App): Drawable? = with(a) {
-    AppPictures.read(a, app.pkg, banner = true) ?: try {
-            packageManager.getActivityBanner(app.launch)
+        AppPictures.read(a, app.pkg, banner = true) ?: try {
+            packageManager.getActivityBanner(app.launch)?.filterBitmap()
         } catch (e: Exception) {
             null
-        } }
+        }
+    }
 
     /** "App names: Always": a name under every tile, same width and gap as the tiles, so they line up. */
     internal fun showNames() {

@@ -186,11 +186,22 @@ Column/grid tiles cap at Largest: `(864 − 3 × gridGap) / 4` dp (204 at gap 16
 size's tile width. Icon glyph padding: 20/16 dp × row scale, or 26 dp image
 height when labelled.
 
+Plume loads app icons from xxxhdpi resources (falling back to the app's own
+icon), rasterizes adaptive mono glyphs for the current tile's display box with
+1.25× focus headroom and caches them by package and pixel side, and enables
+bilinear filtering on scaled bitmaps. Icon-pack XML/vector/adaptive artwork
+stays vector; raster pack art is decoded per icon at its display size (Largest
+tile at the display density, 768×432 px cap per icon), not shrunk as more apps
+match. Banner styles use a raster banner only when its width reaches the tile
+it fills at the current Size setting (pack art within 6%); narrower banners fall
+back to the app mark rather than stretch.
+
 **Mandatory:** keep 1:1 icons square and 16:9 banners at 16:9; never stretch;
 centre-crop banners with the subject in the central safe area; no critical tiny
 text baked into art; supply ≥320×180 px banners (640×360+ preferred for
-Large/Largest); every tile has the app label as `contentDescription`; focus
-growth clears the gap/clip; uploaded light art needs a contrasting backing.
+Large/Largest; narrower banners fall back to the mark); every tile has the app
+label as `contentDescription`; focus growth clears the gap/clip; uploaded light
+art needs a contrasting backing.
 
 **Recommended:** clean text-free banners; one icon style per row except
 fallbacks; simple mono glyphs readable at 20–24 dp; adaptive foregrounds with

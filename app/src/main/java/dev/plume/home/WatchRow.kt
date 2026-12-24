@@ -391,11 +391,7 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
             val colour = cwColour()
             val tint = BRAND_COLOURS[pkg]?.takeIf { colour } ?: watchInk // a mark without its brand colour goes with the card's text
             LOGOS[pkg]?.takeIf { !it.second }?.let { return getDrawable(it.first)!!.mutate().apply { setTint(tint) } }
-            return try {
-                packageManager.getApplicationIcon(pkg).mutate().apply { if (!colour) colorFilter = GREYSCALE }
-            } catch (e: PackageManager.NameNotFoundException) {
-                null
-            }
+            return loadPackageIcon(packageManager, pkg)?.mutate()?.apply { if (!colour) colorFilter = GREYSCALE }
         }
     }
 
