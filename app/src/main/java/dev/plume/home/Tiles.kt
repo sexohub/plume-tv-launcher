@@ -687,7 +687,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                         lensCurH = lensH
                         lensTravel.value = 1f
                         lensTravel.velocity = 0f
-                        lensCornerPx.value = TILE_MOTION_META[active]?.restRadiusPx ?: (16f * density)
+                        lensCornerPx.value = maxOf(TILE_MOTION_META[active]?.restRadiusPx ?: (18f * density), 18f * density)
                         lensCornerPx.velocity = 0f
                     }
                 }
@@ -708,14 +708,15 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 val stretch = sin(tClamped * PI).toFloat()
                 val horizontal = distX >= distY
                 val pressScale = 1f + (MaterialMotion.PRESS_SCALE - 1f) * lensPress.value
-                val drawW = (lensCurW + if (horizontal) minOf(distX * 0.28f, 38f * density) * stretch else -minOf(distY * 0.08f, 8f * density) * stretch) * pressScale
-                val drawH = (lensCurH + if (!horizontal) minOf(distY * 0.28f, 38f * density) * stretch else -minOf(distX * 0.08f, 8f * density) * stretch) * pressScale
+                val pad = 4f * density
+                val drawW = (lensCurW + pad * 2f + if (horizontal) minOf(distX * 0.26f, 34f * density) * stretch else -minOf(distY * 0.06f, 7f * density) * stretch) * pressScale
+                val drawH = (lensCurH + pad * 2f + if (!horizontal) minOf(distY * 0.26f, 34f * density) * stretch else -minOf(distX * 0.06f, 7f * density) * stretch) * pressScale
 
                 val activeMeta = active?.let { TILE_MOTION_META[it] }
-                val restR = activeMeta?.restRadiusPx ?: (16f * density)
+                val restR = maxOf(activeMeta?.restRadiusPx ?: (18f * density), 18f * density)
                 val heightDp = if (lensCurH > 0f) lensCurH / density else 96f
                 val cornerTarget = if (lensPress.value > 0.08f) {
-                    val pressedR = materialPressedCornerDp(heightDp) * density
+                    val pressedR = maxOf(restR, minOf(maxOf(materialPressedCornerDp(heightDp) * density, 24f * density), minOf(drawW, drawH) * 0.42f))
                     restR + (pressedR - restR) * lensPress.value.coerceIn(0f, 1f)
                 } else restR
                 if (lensCornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
@@ -783,11 +784,11 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     child.translationX = rig.shoveX.value
                     child.scaleX = iconScale * rig.squishX.value
                     child.scaleY = iconScale
-                    child.alpha = 1f - 0.20f * lensA * (1f - prox)
+                    child.alpha = 1f - 0.28f * lensA * (1f - prox)
                 }
 
                 if (lensA > 0.01f && drawW > 1f && drawH > 1f) {
-                    activity.glass.setRowLens(parent, lensCurCx, lensCurCy, drawW, drawH, lensCornerPx.value, lensA, lensA)
+                    activity.glass.setRowLens(parent, lensCurCx, lensCurCy, drawW, drawH, lensCornerPx.value, lensA, lensA, active)
                 } else {
                     activity.glass.clearRowLens(parent)
                     if (active == null) lensInitialized = false

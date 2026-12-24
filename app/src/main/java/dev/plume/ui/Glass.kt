@@ -654,6 +654,7 @@ internal class GlassLayer(context: Context) : View(context) {
     private val lensTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     // Single traveling liquid glass lens for the central TV apps row (replaces per-tile Material Glass stacking).
     private var lensHost: WeakReference<android.view.ViewGroup>? = null
+    private var lensTarget: WeakReference<View>? = null
     private var lensCx = 0f
     private var lensCy = 0f
     private var lensW = 0f
@@ -734,8 +735,10 @@ internal class GlassLayer(context: Context) : View(context) {
         radiusPx: Float,
         alpha: Float,
         focusAmt: Float = alpha,
+        target: View? = null,
     ) {
         lensHost = WeakReference(host)
+        lensTarget = target?.let { WeakReference(it) }
         lensCx = cx
         lensCy = cy
         lensW = w
@@ -750,6 +753,7 @@ internal class GlassLayer(context: Context) : View(context) {
     fun ownRowLens(host: android.view.ViewGroup) {
         if (lensHost?.get() !== host) {
             lensHost = WeakReference(host)
+            lensTarget = null
             lensAlpha = 0f
             lensFocusAmt = 0f
             invalidate()
@@ -759,7 +763,8 @@ internal class GlassLayer(context: Context) : View(context) {
     /** Hides the traveling row lens while keeping [host] owned so unfocused row icons stay clean (no box pop). */
     fun clearRowLens(host: android.view.ViewGroup? = null) {
         if (host == null || lensHost?.get() === host) {
-            if (lensAlpha != 0f || lensFocusAmt != 0f) {
+            if (lensAlpha != 0f || lensFocusAmt != 0f || lensTarget != null) {
+                lensTarget = null
                 lensAlpha = 0f
                 lensFocusAmt = 0f
                 postInvalidateOnAnimation()
@@ -771,6 +776,7 @@ internal class GlassLayer(context: Context) : View(context) {
     fun releaseRowLens(host: android.view.ViewGroup? = null) {
         if (host == null || lensHost?.get() === host) {
             lensHost = null
+            lensTarget = null
             lensAlpha = 0f
             lensFocusAmt = 0f
             postInvalidateOnAnimation()
@@ -972,6 +978,7 @@ internal class GlassLayer(context: Context) : View(context) {
         alpha: Int,
         litAmt: Float,
         withTint: Boolean = true,
+        luminousLens: Boolean = false,
     ): Boolean {
         if (Build.VERSION.SDK_INT < 33 || materialShaderFailed || rect.width() <= 1f || rect.height() <= 1f) return false
         val rs = (materialShader as? RuntimeShader) ?: try {
@@ -991,12 +998,27 @@ internal class GlassLayer(context: Context) : View(context) {
         bg.setLocalMatrix(matrix)
         val (bevelDp, extrusionDp) = materialGlassMetrics(minOf(rect.width(), rect.height()) / onePx)
         val tint = materialTint
-        val tr = Color.red(tint) / 255f
-        val tg = Color.green(tint) / 255f
-        val tb = Color.blue(tint) / 255f
         val f = litAmt.coerceIn(0f, 1f)
-        val baseA = (MATERIAL.tintRest + (MATERIAL.tintLit - MATERIAL.tintRest) * f) / 255f
-        val ta = if (withTint && tint != 0) maxOf(baseA, Color.alpha(tint) / 255f * (0.40f + 0.15f * f)) else 0f
+        val tr: Float
+        val tg: Float
+        val tb: Float
+        val ta: Float
+        if (luminousLens) {
+            val rawR = if (tint != 0) Color.red(tint) / 255f else 0.86f
+            val rawG = if (tint != 0) Color.green(tint) / 255f else 0.90f
+            val rawB = if (tint != 0) Color.blue(tint) / 255f else 0.96f
+            // Lift dark tints toward cool frosted crystal so the lens shines crisply over dark wallpapers.
+            tr = rawR + (0.86f - rawR) * 0.82f
+            tg = rawG + (0.90f - rawG) * 0.82f
+            tb = rawB + (0.96f - rawB) * 0.82f
+            ta = 0.12f + 0.08f * f
+        } else {
+            tr = Color.red(tint) / 255f
+            tg = Color.green(tint) / 255f
+            tb = Color.blue(tint) / 255f
+            val baseA = (MATERIAL.tintRest + (MATERIAL.tintLit - MATERIAL.tintRest) * f) / 255f
+            ta = if (withTint && tint != 0) maxOf(baseA, Color.alpha(tint) / 255f * (0.40f + 0.15f * f)) else 0f
+        }
         rs.setInputShader("background", bg)
         rs.setFloatUniform("center", rect.centerX(), rect.centerY())
         rs.setFloatUniform("halfSize", rect.width() / 2f, rect.height() / 2f)
@@ -1007,10 +1029,10 @@ internal class GlassLayer(context: Context) : View(context) {
         rs.setFloatUniform("strength", (28f + 12f * f) * onePx)
         rs.setFloatUniform("aberration", (6f + 3f * f) * onePx)
         rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
-        rs.setFloatUniform("fresnelPower", 1.15f)
-        rs.setFloatUniform("rimSharpness", 4f)
-        rs.setFloatUniform("rimStrength", 0.80f + 0.35f * f)
-        rs.setFloatUniform("rimFloor", 0.22f + 0.14f * f)
+        rs.setFloatUniform("fresnelPower", 1.45f)
+        rs.setFloatUniform("rimSharpness", 4.2f)
+        rs.setFloatUniform("rimStrength", 0.90f + 0.35f * f)
+        rs.setFloatUniform("rimFloor", 0.24f + 0.14f * f)
         materialPaint.shader = rs
         materialPaint.alpha = alpha
         c.drawRoundRect(rect, rx, ry, materialPaint)
@@ -1043,7 +1065,7 @@ internal class GlassLayer(context: Context) : View(context) {
             c.clipRect(lensClip.left - ox.toFloat(), lensClip.top - oy.toFloat(), lensClip.right - ox.toFloat(), lensClip.bottom - oy.toFloat())
         }
 
-        val usedShader = drawMaterialShader(c, backdrop, crx, cry, a, lensFocusAmt, withTint = true)
+        val usedShader = drawMaterialShader(c, backdrop, crx, cry, a, lensFocusAmt, withTint = true, luminousLens = true)
         if (!usedShader) {
             val sh = sharpShader
             if (sh != null) {
@@ -1061,13 +1083,12 @@ internal class GlassLayer(context: Context) : View(context) {
                 paint.alpha = a
                 c.drawRoundRect(rect, crx, cry, paint)
             }
-            if (materialTint != 0) {
-                lensTintPaint.color = materialTint
-                lensTintPaint.alpha = (Color.alpha(materialTint) * a / 255).coerceIn(0, 255)
-                c.drawRoundRect(rect, crx, cry, lensTintPaint)
-            }
+            lensTintPaint.color = 0xFFEBF2FF.toInt()
+            lensTintPaint.alpha = (((0x1C + 0x16 * lensFocusAmt.coerceIn(0f, 1f)) * a) / 255f).toInt().coerceIn(0, 255)
+            c.drawRoundRect(rect, crx, cry, lensTintPaint)
             light(c, crx, cry, a, lit = true, sheen = true, litAmt = lensFocusAmt)
         }
+        lensTarget?.get()?.let { glint(c, it, crx, cry, a) }
         c.restore()
     }
 

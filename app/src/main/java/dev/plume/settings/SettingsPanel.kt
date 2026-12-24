@@ -187,9 +187,14 @@ private class PanelMotionDriver(activity: MainActivity) {
 
             val cfg = if (target > 0.5f) MaterialMotion.EXPAND_SPRING else MaterialMotion.COLLAPSE_SPRING
             val moving = expansion.step(target, cfg, dt)
+            val doneClosing = target == 0f && expansion.value <= 0.04f
+            if (doneClosing) {
+                expansion.value = 0f
+                expansion.velocity = 0f
+            }
             applyFrame(a, panel, expansion.value)
 
-            if (moving) {
+            if (moving && !doneClosing) {
                 panel.postOnAnimation(this)
                 running = true
             } else {
@@ -226,7 +231,10 @@ private class PanelMotionDriver(activity: MainActivity) {
         lastWidthDrive = widthDrive
         panel.scaleX = (0.25f + 0.75f * widthDrive).coerceIn(0.2f, 1.05f)
         panel.scaleY = (0.14f + 0.86f * e).coerceIn(0.1f, 1.05f)
-        panel.alpha = (0.4f + 0.6f * clamped).coerceIn(0f, 1f)
+        panel.translationX = (1f - widthDrive) * -a.dp(12).toFloat()
+        panel.translationY = (1f - clamped) * a.dp(12).toFloat()
+        panel.glass.flatRight = clamped >= 0.96f
+        panel.alpha = (clamped / 0.35f).coerceIn(0f, 1f)
         a.settingsScrim.alpha = 1f
         a.spotlight.alpha = (clamped * 255).toInt()
         for (i in 0 until panel.childCount) {
@@ -265,7 +273,7 @@ private class PanelMotionDriver(activity: MainActivity) {
         }
         target = 0f
         onCollapsed = after
-        if (expansion.value <= 0.01f && !running) {
+        if (expansion.value <= 0.04f && !running) {
             resetVisuals(a, panel)
             onCollapsed = null
             after()
@@ -292,6 +300,9 @@ private class PanelMotionDriver(activity: MainActivity) {
     private fun resetVisuals(a: MainActivity, panel: GlassBox) {
         panel.scaleX = 1f
         panel.scaleY = 1f
+        panel.translationX = 0f
+        panel.translationY = 0f
+        panel.glass.flatRight = true
         panel.alpha = 1f
         a.settingsScrim.alpha = 1f
         a.spotlight.alpha = 255
@@ -371,6 +382,9 @@ internal fun MainActivity.closeLauncherSettings(immediate: Boolean) {
         val panel = findViewById<GlassBox>(R.id.settingsPanel)
         panel.scaleX = 1f
         panel.scaleY = 1f
+        panel.translationX = 0f
+        panel.translationY = 0f
+        panel.glass.flatRight = true
         panel.alpha = 1f
         for (i in 0 until panel.childCount) panel.getChildAt(i)?.alpha = 1f
         settingsScrim.alpha = 1f
