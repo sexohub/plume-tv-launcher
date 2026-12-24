@@ -156,7 +156,7 @@ internal fun swapChildren(row: ViewGroup, i: Int, j: Int) {
 
 class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private val scroll: View?) {
     private val appsNode = a.component(Component.APPS)
-    private val items = appsNode?.items ?: Items.ROW
+    internal val items = appsNode?.items ?: Items.ROW
     private val autoColumns = appsNode?.columns == AUTO_COLUMNS
     internal var columns = if (autoColumns) 1 else appsNode?.columns ?: 1 // auto: renderApps sets the real count
         private set
