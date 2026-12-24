@@ -234,7 +234,7 @@ class MainActivity : Activity() {
 
     internal var resumed = false
     private var ready = false // false while the user is still locked: no prefs, files or cache yet
-    private var recreating = false
+    internal var recreating = false
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = rebuildWhenUnlocked()
     }
@@ -456,7 +456,7 @@ class MainActivity : Activity() {
         } else if (prefs.getBoolean("reopen_settings", false)) {
             val at = prefs.getInt("reopen_settings_at", R.string.theme)
             prefs.edit().remove("reopen_settings").remove("reopen_settings_at").apply()
-            ui.post { openLauncherSettings(at) }
+            ui.post { openLauncherSettings(at, animate = false) }
         } else if (!homeSetUp() && !prefs.getBoolean("setup_shown", false)) {
             // Fresh install: walk through making Home land on Plume, the one step that has to happen by hand.
             prefs.edit().putBoolean("setup_shown", true).apply()
@@ -619,6 +619,7 @@ class MainActivity : Activity() {
         cancelCueAdb()
         unregisterReceiver(unlockReceiver)
         if (ready) {
+            dev.plume.settings.cancelPanelMotion(this)
             videoWallpaper.clear()
             if (Bing.onChanged === bingChanged) Bing.onChanged = null
             // recreate() can keep the window, so a listener left on its observer holds this screen.

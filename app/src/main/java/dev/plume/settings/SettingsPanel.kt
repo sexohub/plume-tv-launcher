@@ -172,7 +172,11 @@ private class PanelMotionDriver(activity: MainActivity) {
         override fun run() {
             running = false
             val a = activityRef.get() ?: return
-            val panel = a.findViewById<GlassBox>(R.id.settingsPanel)
+            if (a.isDestroyed || a.isFinishing) {
+                PANEL_MOTION_DRIVERS.remove(a)
+                return
+            }
+            val panel = a.findViewById<GlassBox?>(R.id.settingsPanel) ?: return
             if (!panel.isAttachedToWindow) {
                 if (target == 0f) {
                     val done = onCollapsed
@@ -284,7 +288,7 @@ private class PanelMotionDriver(activity: MainActivity) {
 
     fun cancelAndReset() {
         val a = activityRef.get() ?: return
-        val panel = a.findViewById<GlassBox>(R.id.settingsPanel)
+        val panel = a.findViewById<GlassBox?>(R.id.settingsPanel) ?: return
         onCollapsed = null
         target = 0f
         expansion.value = 0f
@@ -322,12 +326,16 @@ private class PanelMotionDriver(activity: MainActivity) {
 private fun MainActivity.useChoreographedPanel(): Boolean =
     glassActive() && look.glass.active == MATERIAL
 
-internal fun MainActivity.openLauncherSettings(at: Int = lastSettings) {
-    showPanel()
+internal fun cancelPanelMotion(activity: MainActivity) {
+    PANEL_MOTION_DRIVERS.remove(activity)?.cancelAndReset()
+}
+
+internal fun MainActivity.openLauncherSettings(at: Int = lastSettings, animate: Boolean = true) {
+    showPanel(animate)
     renderSettings(at)
 }
 
-internal fun MainActivity.showPanel() {
+internal fun MainActivity.showPanel(animate: Boolean = true) {
     val alreadyOpen = settingsScrim.visibility == View.VISIBLE
     if (!alreadyOpen) panelFrom = currentFocus
     // Dark: true black, set apart from the home screen by a hairline on its left edge.
@@ -336,12 +344,13 @@ internal fun MainActivity.showPanel() {
     for (id in listOf(R.id.settingsCrumb, R.id.settingsHelp)) findViewById<TextView>(id).apply { setTextColor(look.valueInk()); panelShadow(look) }
     settingsScrim.background = spotlight.apply { reset() }
     pages.clear()
-    if (useChoreographedPanel()) {
+    if (animate && useChoreographedPanel()) {
         val driver = PANEL_MOTION_DRIVERS.getOrPut(this) { PanelMotionDriver(this) }
         driver.open()
     } else {
         PANEL_MOTION_DRIVERS[this]?.cancelAndReset()
         settingsScrim.alpha = 1f
+        spotlight.alpha = 255
     }
     settingsScrim.visibility = View.VISIBLE
     homeFocusable(false)
@@ -451,18 +460,27 @@ internal fun MainActivity.renderSettings(at: Int = 0) {
             renderSettings(R.string.icon_style)
         },
         R.string.theme to { d ->
-            prefs.edit().putString("theme", THEMES.step(theme, d)).putBoolean("reopen_settings", true)
-                .remove("reopen_settings_at").apply()
-            recreate() // colours are applied once per activity; reopen the panel after
+            val next = THEMES.step(theme, d)
+            if (next != theme && !recreating && !isFinishing && !isDestroyed) {
+                recreating = true
+                cancelPanelMotion(this)
+                prefs.edit().putString("theme", next).putBoolean("reopen_settings", true)
+                    .putInt("reopen_settings_at", R.string.theme).commit()
+                recreate() // colours are applied once per activity; reopen the panel after
+            }
         },
         R.string.theme_pack to { d ->
             val next = nextThemePack(packs, homePack.id, d)
-            if (next != null && next.id != homePack.id) {
+            if (next != null && next.id != homePack.id && !recreating && !isFinishing && !isDestroyed) {
                 // Commit before recreating so the new activity reads it, and clear the crash-guard
                 // count: picking a pack is a fresh start for it (§4.8). User prefs are untouched.
                 val saved = prefs.edit().putString(THEME_PACK, next.id).putInt(THEME_FAILS, 0)
                     .putBoolean("reopen_settings", true).putInt("reopen_settings_at", R.string.theme_pack).commit()
-                if (saved) recreate() else toast(getString(R.string.theme_pack_failed))
+                if (saved) {
+                    recreating = true
+                    cancelPanelMotion(this)
+                    recreate()
+                } else toast(getString(R.string.theme_pack_failed))
             }
         },
         R.string.row_size to { d ->
