@@ -1,6 +1,7 @@
 package dev.plume.home
 
 import dev.plume.theme.Prop
+import dev.plume.MainActivity.Companion.CLOCK_COLORS
 import dev.plume.MainActivity.Companion.CLOCK_STYLES
 import dev.plume.MainActivity.Companion.CLOCK_SIZES
 import android.content.SharedPreferences
@@ -52,6 +53,12 @@ internal fun MainActivity.clockStyle() = value(Prop.CLOCK_FACE).takeIf { it in C
 internal fun MainActivity.clockSize() = value(Prop.CLOCK_SIZE).toIntOrNull()?.takeIf { it in CLOCK_SIZES }
     ?: Prop.CLOCK_SIZE.classic.toInt()
 
+internal fun MainActivity.clockColorKey(): String =
+    prefs.getString("clock_color", "auto")?.takeIf { it in CLOCK_COLORS } ?: "auto"
+
+internal fun MainActivity.clockInkOverride(): Int? =
+    CLOCK_COLORS[clockColorKey()]?.second
+
 internal fun MainActivity.clockPattern(format: ClockFormat) = prefs.getString(format.key, null)?.takeIf(format::accepts)
 
 internal fun MainActivity.applyClockFormats() {
@@ -75,7 +82,9 @@ internal fun MainActivity.applyTheme() {
     layout.watchTitle?.textSize = look.type.rowTitleSize.toFloat()
     layout.rowLabel?.textSize = look.type.tileLabelSize.toFloat()
     applyClockFormats()
-    for (v in layout.clock.inkViews + listOfNotNull(layout.appsTitle, layout.watchTitle, layout.allAppsTitle, layout.rowLabel)) v.setTextColor(fg)
+    val clockInk = clockInkOverride() ?: fg
+    for (v in layout.clock.inkViews) v.setTextColor(clockInk)
+    for (v in listOfNotNull(layout.appsTitle, layout.watchTitle, layout.allAppsTitle, layout.rowLabel)) v.setTextColor(fg)
     iconInk = fg
     for (v in topIcons()) v.setColorFilter(if (v.isFocused) fg else iconInk)
     watchInk = fg

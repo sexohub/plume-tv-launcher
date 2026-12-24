@@ -24,6 +24,7 @@ internal object SettingsTransfer {
         "sort" to setOf("manual", "usage"),
         "clock_size" to setOf("38", "48", "60"),
         "clock_style" to setOf("light", "bold", "serif"),
+        "clock_color" to setOf("auto", "white", "black", "cream", "gold", "sky", "mint", "coral", "lavender"),
         "weather" to setOf("off", "c", "f"),
         "wx_unit" to setOf("c", "f"),
     )

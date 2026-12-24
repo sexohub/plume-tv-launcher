@@ -42,7 +42,7 @@ internal fun inkFor(frames: List<FloatArray>): Int {
 
 internal fun MainActivity.fitInk() {
     val top = layout.clock.inkViews
-    val topInk = inkBehind(top)
+    val topInk = clockInkOverride() ?: inkBehind(top)
     for (v in top) ink(v, topInk, fade = true)
     val icons = topIcons()
     iconInk = inkBehind(icons)
@@ -151,7 +151,7 @@ internal fun MainActivity.ink(v: TextView, color: Int, fade: Boolean = false) {
     inkAnims.remove(v)?.cancel()
     if (wpThumb == null) v.setShadowLayer(0f, 0f, 0f, 0)
     // Tight and light: a wide one is cut off at the view's edges and shows as a dark box behind the text.
-    else v.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), if (color == Color.WHITE) 0x73000000 else 0x66FFFFFF)
+    else v.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), if (Color.luminance(color) < 0.2f) 0x66FFFFFF else 0x73000000)
     if (!fade || v.currentTextColor == color) return v.tint(color)
     inkAnims[v] = ValueAnimator.ofArgb(v.currentTextColor, color).apply {
         duration = 800 // with the wallpaper's crossfade

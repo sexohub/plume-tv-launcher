@@ -1,5 +1,7 @@
 package dev.plume.home
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -37,11 +39,58 @@ import dev.plume.settings.showPage
 import dev.plume.settings.textField
 import dev.plume.MainActivity.Companion.WATCH_NEXT
 import dev.plume.MainActivity.Companion.CARDS_ROWS
+import dev.plume.MainActivity.Companion.CLOCK_COLORS
 import dev.plume.MainActivity.RowStyle
 
 internal fun MainActivity.clockFormatRow(title: Int, format: ClockFormat) = page(getString(title),
     clockPattern(format)?.let { DateFormat.format(it, System.currentTimeMillis()).toString() }
         ?: getString(R.string.clock_format_default)) { pickClockFormat(title, format) }
+
+internal fun MainActivity.clockColorRow() = page(
+    getString(R.string.clock_color),
+    "${getString(CLOCK_COLORS.getValue(clockColorKey()).first)}  ›",
+) { pickClockColor() }
+
+internal fun MainActivity.saveClockColor(key: String) {
+    prefs.edit().putString("clock_color", key).apply()
+    fitInk()
+    renderSettings(R.string.clock_color)
+}
+
+internal fun MainActivity.pickClockColor() {
+    val selected = clockColorKey()
+    val entries = CLOCK_COLORS.entries.toList()
+    val rows = entries.map { (key, spec) ->
+        page(getString(spec.first), if (key == selected) CHOSEN else "") { saveClockColor(key) }
+    }
+    val selectedRow = entries.indexOfFirst { it.key == selected }.coerceAtLeast(0)
+    showPage(
+        getString(R.string.clock_color),
+        rows,
+        selectedRow,
+        crumb = getString(R.string.section_clock_weather),
+    ) { renderSettings(R.string.clock_color) }
+    // Show a circular color swatch beside each option without altering the shared settingsRow layout.
+    entries.forEachIndexed { i, (_, spec) ->
+        val row = settingsList.getChildAt(i) as? LinearLayout ?: return@forEachIndexed
+        val line = row.getChildAt(0) as? LinearLayout ?: return@forEachIndexed
+        val fill = spec.second
+        val swatchBg = if (fill != null) {
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(fill)
+                setStroke(dp(1), look.ink(0.32f))
+            }
+        } else {
+            GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.WHITE, 0xFF111214.toInt())).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(1), look.ink(0.32f))
+            }
+        }
+        val swatch = View(this).apply { background = swatchBg }
+        line.addView(swatch, 0, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(14) })
+    }
+}
 
 internal fun MainActivity.saveClockFormat(title: Int, format: ClockFormat, pattern: String?) {
     prefs.edit().putString(format.key, pattern).apply()

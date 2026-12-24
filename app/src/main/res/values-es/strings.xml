@@ -428,6 +428,17 @@
     <string name="clock_medium">Mediano</string>
     <string name="clock_large">Grande</string>
     <string name="help_clock_size">El tamaño del reloj en Inicio.</string>
+    <string name="clock_color">Color del reloj y fecha</string>
+    <string name="help_clock_color">Elige un color para el reloj y la fecha, o sigue el contraste del fondo.</string>
+    <string name="clock_color_auto">Automático</string>
+    <string name="clock_color_white">Blanco</string>
+    <string name="clock_color_black">Negro</string>
+    <string name="clock_color_cream">Crema</string>
+    <string name="clock_color_gold">Dorado</string>
+    <string name="clock_color_sky">Cielo</string>
+    <string name="clock_color_mint">Menta</string>
+    <string name="clock_color_coral">Coral</string>
+    <string name="clock_color_lavender">Lavanda</string>
     <string name="date_format">Formato de fecha</string>
     <string name="time_format">Formato de hora</string>
     <string name="clock_format_default">Predeterminado</string>

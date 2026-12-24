@@ -1438,6 +1438,7 @@ class MainActivity : Activity() {
             R.string.show_icons to R.drawable.ms_badge, R.string.cw_apps to R.drawable.ms_widgets, R.string.cw_channels to R.drawable.ms_podcasts,
             R.string.restore_hidden to R.drawable.ms_visibility_off,
             R.string.clock_style to R.drawable.ms_schedule, R.string.clock_size to R.drawable.ms_format_size,
+            R.string.clock_color to R.drawable.ms_palette,
             R.string.date_format to R.drawable.ms_schedule, R.string.time_format to R.drawable.ms_schedule,
             R.string.weather to R.drawable.ms_partly_cloudy_day, R.string.weather_units to R.drawable.ms_thermostat, R.string.weather_location to R.drawable.ms_location_on,
             R.string.screensaver to R.drawable.ms_bedtime, R.string.test_screensaver to R.drawable.ms_play_circle, R.string.screensaver_timing to R.drawable.ms_timer,
@@ -1461,7 +1462,7 @@ class MainActivity : Activity() {
             R.string.section_style to R.string.help_style, R.string.section_clock_weather to R.string.help_clock_weather,
             R.string.theme to R.string.help_theme, R.string.glass to R.string.help_glass, R.string.app_animations to R.string.help_app_animations,
             R.string.app_names to R.string.help_app_names, R.string.row_position to R.string.help_row_position, R.string.show_row to R.string.help_show_row,
-            R.string.clock_style to R.string.help_clock_style, R.string.clock_size to R.string.help_clock_size, R.string.weather to R.string.help_weather, R.string.weather_units to R.string.help_units, R.string.screensaver to R.string.help_screensaver_pick,
+            R.string.clock_style to R.string.help_clock_style, R.string.clock_size to R.string.help_clock_size, R.string.clock_color to R.string.help_clock_color, R.string.weather to R.string.help_weather, R.string.weather_units to R.string.help_units, R.string.screensaver to R.string.help_screensaver_pick,
             R.string.test_screensaver to R.string.help_preview, R.string.folder_photo_changes to R.string.help_photo_every,
             R.string.section_app_row to R.string.help_apps_row, R.string.bottom_row to R.string.help_shows_row,
             R.string.section_screensaver to R.string.help_screensaver, R.string.section_remote_home to R.string.help_remote_home,
@@ -1487,6 +1488,18 @@ class MainActivity : Activity() {
         val ROW_SHOW = linkedMapOf("always" to R.string.always, "down" to R.string.on_down, "never" to R.string.never) // "Show row"
         val CLOCK_SIZES = linkedMapOf(38 to R.string.clock_small, 48 to R.string.clock_medium, 60 to R.string.clock_large) // sp
         val CLOCK_STYLES = linkedMapOf("light" to R.string.clock_light, "bold" to R.string.clock_bold, "serif" to R.string.clock_serif)
+        /** Clock & date ink choices: key -> (label string res, ARGB override or null for automatic wallpaper contrast). */
+        val CLOCK_COLORS = linkedMapOf<String, Pair<Int, Int?>>(
+            "auto" to (R.string.clock_color_auto to null),
+            "white" to (R.string.clock_color_white to 0xFFFFFFFF.toInt()),
+            "black" to (R.string.clock_color_black to 0xFF111214.toInt()),
+            "cream" to (R.string.clock_color_cream to 0xFFFFF3DC.toInt()),
+            "gold" to (R.string.clock_color_gold to 0xFFFFD166.toInt()),
+            "sky" to (R.string.clock_color_sky to 0xFF9CD4FF.toInt()),
+            "mint" to (R.string.clock_color_mint to 0xFF9BE7C4.toInt()),
+            "coral" to (R.string.clock_color_coral to 0xFFFFAD99.toInt()),
+            "lavender" to (R.string.clock_color_lavender to 0xFFD4C5FF.toInt()),
+        )
         val CARDS_ROWS = linkedMapOf(ShowRows.MIXED to R.string.cards_mixed, ShowRows.BY_TITLE to R.string.cards_title, ShowRows.PER_CHANNEL to R.string.cards_each) // "Rows"
         const val BADGE = 0xFFFF453A.toInt()
         const val DARK_SURFACE = 0xFF0B0B0B.toInt() // placeholders behind images

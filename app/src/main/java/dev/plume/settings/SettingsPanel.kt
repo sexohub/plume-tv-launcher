@@ -107,6 +107,7 @@ import java.util.WeakHashMap
 import dev.plume.ui.DARK_BG
 import dev.plume.MainActivity.Companion.PANEL_EDGE
 import dev.plume.MainActivity.Companion.WATCH_NEXT
+import dev.plume.MainActivity.Companion.CLOCK_COLORS
 import dev.plume.MainActivity.Companion.CLOCK_SIZES
 import dev.plume.MainActivity.Companion.CLOCK_STYLES
 import dev.plume.MainActivity.Companion.ICON_STYLES
@@ -123,6 +124,8 @@ import dev.plume.home.pickChannels
 import dev.plume.home.pickRowName
 import dev.plume.MainActivity.Companion.CARDS_ROWS
 import dev.plume.home.pickCardsRows
+import dev.plume.home.clockColorKey
+import dev.plume.home.clockColorRow
 import dev.plume.home.clockFormatRow
 import dev.plume.home.pickCity
 import dev.plume.HomeOverride
@@ -454,6 +457,11 @@ internal fun MainActivity.renderSettings(at: Int = 0) {
             layout.clock.time?.post { fitInk() } // the clock now covers other pixels
             renderSettings(R.string.clock_style)
         },
+        R.string.clock_color to { d ->
+            prefs.edit().putString("clock_color", CLOCK_COLORS.keys.toList().step(clockColorKey(), d)).apply()
+            fitInk()
+            renderSettings(R.string.clock_color)
+        },
         R.string.icon_style to { d ->
             prefs.edit().putString("icon_style", ICON_STYLES.keys.toList().step(homeApps.iconStyle(), d)).apply()
             homeApps.renderApps()
@@ -600,6 +608,7 @@ internal fun MainActivity.renderSettings(at: Int = 0) {
         R.string.clock_style to Triple(getString(R.string.clock_style), getString(CLOCK_STYLES.getValue(clockStyle()))) {
             steps[R.string.clock_style]!!(1)
         },
+        R.string.clock_color to clockColorRow(),
         R.string.date_format to clockFormatRow(R.string.date_format, ClockFormat.DATE),
         R.string.time_format to clockFormatRow(R.string.time_format, ClockFormat.TIME),
         // "weather" is off/c/f as before; "wx_unit" keeps the unit while it's off.
@@ -737,7 +746,7 @@ internal fun MainActivity.renderSettings(at: Int = 0) {
         Triple(R.string.bottom_row, "${homeCards.rowName()} · ${rows[R.string.show_row]!!.second}", listOfNotNull(R.string.show_row, R.string.apps_when_hidden.takeIf { homeCards.rowShow() != "always" },
             R.string.row_name, R.string.show_icons, R.string.cw_apps, R.string.cw_channels, R.string.cards_rows, R.string.restore_hidden)),
         Triple(R.string.section_clock_weather, if (weather == "off") on(false) else "${rows[R.string.weather_units]!!.second} · ${prefs.getString("geo_city", null) ?: rows[R.string.weather_location]!!.second}",
-            listOf(R.string.clock_style, R.string.clock_size, R.string.date_format, R.string.time_format,
+            listOf(R.string.clock_style, R.string.clock_size, R.string.clock_color, R.string.date_format, R.string.time_format,
                 R.string.weather, R.string.weather_units, R.string.weather_location)),
         Triple(R.string.isl_section, on(isl.on("isl_on")), if (!isl.on("isl_on")) listOf(R.string.isl_on, R.string.isl_timers)
             else listOfNotNull(R.string.isl_access, R.string.isl_overlay_access, R.string.isl_on, R.string.isl_timers,

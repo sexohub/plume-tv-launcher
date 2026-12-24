@@ -441,6 +441,17 @@
     <string name="clock_medium">Medium</string>
     <string name="clock_large">Large</string>
     <string name="help_clock_size">How big the clock is on Home.</string>
+    <string name="clock_color">Clock &amp; date color</string>
+    <string name="help_clock_color">Choose a color for the clock and date, or follow the wallpaper.</string>
+    <string name="clock_color_auto">Auto</string>
+    <string name="clock_color_white">White</string>
+    <string name="clock_color_black">Black</string>
+    <string name="clock_color_cream">Cream</string>
+    <string name="clock_color_gold">Gold</string>
+    <string name="clock_color_sky">Sky</string>
+    <string name="clock_color_mint">Mint</string>
+    <string name="clock_color_coral">Coral</string>
+    <string name="clock_color_lavender">Lavender</string>
     <string name="date_format">Date format</string>
     <string name="time_format">Time format</string>
     <string name="clock_format_default">Default</string>
