@@ -16,6 +16,7 @@ import dev.plume.R
 import dev.plume.home.appTile
 import dev.plume.home.fitAcross
 import dev.plume.home.homeFocusable
+import dev.plume.home.resetRowMotion
 import dev.plume.home.shareWidth
 import dev.plume.theme.ThemeFile
 import dev.plume.ui.pill
@@ -104,6 +105,7 @@ internal class AllApps(private val a: MainActivity) {
         val allApps = a.allApps
         val containerHeight = allApps.height.takeIf { it > 0 } ?: a.window.decorView.height.takeIf { it > 0 }
             ?: a.resources.displayMetrics.heightPixels
+        resetRowMotion(grid)
         grid.removeAllViews()
         grid.visibility = if (recent) View.GONE else View.VISIBLE
         val margin = if (recent) 0 else a.dp(48)

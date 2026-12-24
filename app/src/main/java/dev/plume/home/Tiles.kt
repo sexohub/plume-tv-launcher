@@ -433,7 +433,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
             return
         }
         if (parent != null && parent === homeApps.host) {
-            glass.clearRowLens(parent)
+            glass.releaseRowLens(parent)
         }
         val grow = if (focused) focusGrow(lift, dp(look.space.gridGap).toFloat(), v.width.toFloat(), dp(BLEED_SIDE).toFloat()) else 1f
         v.animate()
@@ -518,6 +518,26 @@ internal fun resetRowMotion(parent: ViewGroup) {
     ROW_MOTION_DRIVERS[parent]?.reset()
 }
 
+/** Shows the Material Glass row lens on [v] in touch mode when DPAD requestFocus() cannot take focus. */
+internal fun MainActivity.primeRowMotion(parent: ViewGroup, v: View) {
+    val driver = ROW_MOTION_DRIVERS.getOrPut(parent) { RowMotionDriver(this, parent) }
+    if (v.width > 0 && v.height > 0) {
+        if (v.isInTouchMode) driver.primeTouch(v)
+        return
+    }
+    v.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+        override fun onLayoutChange(view: View, left: Int, top: Int, right: Int, bottom: Int,
+                                    oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
+            if (right > left && bottom > top) {
+                view.removeOnLayoutChangeListener(this)
+                if (view.parent === parent && view.isInTouchMode && parent.findFocus() == null) {
+                    driver.primeTouch(view)
+                }
+            }
+        }
+    })
+}
+
 /**
  * Coordinates Material Glass spring physics across siblings in one parent:
  * - On the central TV apps row (non-banner), drives ONE traveling liquid glass lens (`glass.setRowLens`)
@@ -555,7 +575,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         val parent = parentRef.get()
         if (parent != null) {
             parent.removeCallbacks(tick)
-            activity.glass.clearRowLens(parent)
+            activity.glass.releaseRowLens(parent)
         }
         running = false
         lastNs = 0L
@@ -592,7 +612,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
             running = false
             val parent = parentRef.get() ?: return
             if (!parent.isAttachedToWindow) {
-                activity.glass.clearRowLens(parent)
+                activity.glass.releaseRowLens(parent)
                 return
             }
             val now = SystemClock.elapsedRealtimeNanos()
@@ -600,8 +620,18 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
             lastNs = now
 
             val density = parent.resources.displayMetrics.density
-            val active = activeRef?.get()?.takeIf { it.parent === parent && it.isFocused }
             val rowLens = isRowLensHost(parent)
+            val active = activeRef?.get()?.takeIf {
+                it.parent === parent && (
+                    it.isFocused || (
+                        it.isInTouchMode && (
+                            rowLens ||
+                                rigs[it]?.pressing == true ||
+                                rigs[it]?.pendingRelease == true
+                            )
+                        )
+                    )
+            }
             var anyMoving = false
 
             if (rowLens) {
@@ -691,7 +721,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     if (active == null) lensInitialized = false
                 }
             } else {
-                if (parent === activity.homeApps.host) activity.glass.clearRowLens(parent)
+                if (parent === activity.homeApps.host) activity.glass.releaseRowLens(parent)
                 val gapPx = activity.dp(activity.look.space.gridGap).toFloat()
                 val sideBleedPx = activity.dp(BLEED_SIDE).toFloat()
                 val floorRisePx = activity.dp(CLASSIC_RISE).toFloat()
@@ -753,45 +783,57 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         }
     }
 
+    private fun activateTarget(v: View, rowLens: Boolean) {
+        val parent = parentRef.get() ?: return
+        if (rowLens && v.width > 0 && v.height > 0) {
+            val g = currentTargetGeometry(v)
+            if (lensInitialized && (lensAlpha.value > 0.05f || activity.glass.hasRowLens(parent))) {
+                // Re-anchor smoothly from the lens's live geometry so rapid hops stay fluid.
+                lensFromCx = lensCurCx
+                lensFromCy = lensCurCy
+                lensFromW = if (lensCurW > 0f) lensCurW else lensW
+                lensFromH = if (lensCurH > 0f) lensCurH else lensH
+                lensToCx = g[0]
+                lensToCy = g[1]
+                lensW = g[2]
+                lensH = g[3]
+                lensTravel.value = 0f
+                lensTravel.velocity = 0f
+            } else {
+                lensInitialized = true
+                lensFromCx = g[0]
+                lensFromCy = g[1]
+                lensToCx = g[0]
+                lensToCy = g[1]
+                lensCurCx = g[0]
+                lensCurCy = g[1]
+                lensFromW = g[2]
+                lensFromH = g[3]
+                lensCurW = g[2]
+                lensCurH = g[3]
+                lensW = g[2]
+                lensH = g[3]
+                lensTravel.value = 1f
+                lensTravel.velocity = 0f
+                lensCornerPx.value = TILE_MOTION_META[v]?.restRadiusPx ?: (16f * parent.resources.displayMetrics.density)
+                lensCornerPx.velocity = 0f
+            }
+        }
+        activeRef = WeakReference(v)
+    }
+
+    fun primeTouch(v: View) {
+        val parent = parentRef.get() ?: return
+        if (!isRowLensHost(parent) || activeRef?.get() === v) return
+        activateTarget(v, rowLens = true)
+        schedule()
+    }
+
     fun onTileFocus(v: View, focused: Boolean) {
         val parent = parentRef.get() ?: return
         val rowLens = isRowLensHost(parent)
         if (focused) {
-            if (rowLens && v.width > 0 && v.height > 0) {
-                val g = currentTargetGeometry(v)
-                if (lensInitialized && (lensAlpha.value > 0.05f || activity.glass.hasRowLens(parent))) {
-                    // Re-anchor smoothly from the lens's live geometry so rapid DPAD hops stay fluid.
-                    lensFromCx = lensCurCx
-                    lensFromCy = lensCurCy
-                    lensFromW = if (lensCurW > 0f) lensCurW else lensW
-                    lensFromH = if (lensCurH > 0f) lensCurH else lensH
-                    lensToCx = g[0]
-                    lensToCy = g[1]
-                    lensW = g[2]
-                    lensH = g[3]
-                    lensTravel.value = 0f
-                    lensTravel.velocity = 0f
-                } else {
-                    lensInitialized = true
-                    lensFromCx = g[0]
-                    lensFromCy = g[1]
-                    lensToCx = g[0]
-                    lensToCy = g[1]
-                    lensCurCx = g[0]
-                    lensCurCy = g[1]
-                    lensFromW = g[2]
-                    lensFromH = g[3]
-                    lensCurW = g[2]
-                    lensCurH = g[3]
-                    lensW = g[2]
-                    lensH = g[3]
-                    lensTravel.value = 1f
-                    lensTravel.velocity = 0f
-                    lensCornerPx.value = TILE_MOTION_META[v]?.restRadiusPx ?: (16f * parent.resources.displayMetrics.density)
-                    lensCornerPx.velocity = 0f
-                }
-            }
-            activeRef = WeakReference(v)
+            activateTarget(v, rowLens)
         } else if (activeRef?.get() === v) {
             activeRef = null
             lensPressing = false
@@ -808,6 +850,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         val parent = parentRef.get() ?: return
         if (isRowLensHost(parent)) {
             if (down) {
+                if (v.isInTouchMode && activeRef?.get() !== v) activateTarget(v, rowLens = true)
                 lensPressing = true
                 lensPendingRelease = false
             } else if (lensPressing) {
@@ -823,6 +866,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         val meta = TILE_MOTION_META[v] ?: return
         val rig = rigs.getOrPut(v) { TileSpringRig(meta.restRadiusPx) }
         if (down) {
+            if (v.isInTouchMode) activeRef = WeakReference(v)
             rig.pressing = true
             rig.pendingRelease = false
         } else if (rig.pressing) {
@@ -830,6 +874,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 rig.pendingRelease = true
             } else {
                 rig.pressing = false
+                if (v.isInTouchMode && !v.isFocused && activeRef?.get() === v) activeRef = null
             }
         }
         schedule()

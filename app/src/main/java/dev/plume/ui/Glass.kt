@@ -265,10 +265,12 @@ private const val MATERIAL_GLASS_AGSL = """
         half b = background.eval(point + offset - abOffset).b;
         half3 tinted = mix(half3(r, g, b), half3(tint.rgb), tint.a);
 
-        float fresnel = pow(max(0.0, 1.0 - dot(n, viewDir)), fresnelPower);
+        float oneMinus = max(0.0, 1.0 - dot(n, viewDir));
+        float fresnel = oneMinus > 1e-4 ? pow(oneMinus, fresnelPower) : 0.0;
         float2 lightDir = float2(cos(lightAngle), sin(lightAngle));
         float2 rimDir = normalize(n.xy + float2(1e-5, 0.0));
-        float directional = pow(abs(dot(rimDir, lightDir)), rimSharpness);
+        float axis = abs(dot(rimDir, lightDir));
+        float directional = axis > 1e-4 ? pow(axis, rimSharpness) : 0.0;
         float rim = fresnel * (rimFloor + (1.0 - rimFloor) * directional) * rimStrength;
         half3 lit = clamp(tinted + half3(rim), 0.0, 1.0);
         return half4(lit * mask, mask);
@@ -704,7 +706,7 @@ internal class GlassLayer(context: Context) : View(context) {
     fun clearTiles() {
         cacheVersion++
         tiles.clear()
-        clearRowLens()
+        releaseRowLens()
         invalidate()
     }
 
@@ -744,8 +746,29 @@ internal class GlassLayer(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
-    /** Clears the traveling row lens so tiles render individually again. */
+    /** Marks [host] as owned by the single traveling row lens so its tiles never flash individual glass panes. */
+    fun ownRowLens(host: android.view.ViewGroup) {
+        if (lensHost?.get() !== host) {
+            lensHost = WeakReference(host)
+            lensAlpha = 0f
+            lensFocusAmt = 0f
+            invalidate()
+        }
+    }
+
+    /** Hides the traveling row lens while keeping [host] owned so unfocused row icons stay clean (no box pop). */
     fun clearRowLens(host: android.view.ViewGroup? = null) {
+        if (host == null || lensHost?.get() === host) {
+            if (lensAlpha != 0f || lensFocusAmt != 0f) {
+                lensAlpha = 0f
+                lensFocusAmt = 0f
+                postInvalidateOnAnimation()
+            }
+        }
+    }
+
+    /** Releases row-lens ownership when [host] is rebuilt or switched away from Material Glass row-lens mode. */
+    fun releaseRowLens(host: android.view.ViewGroup? = null) {
         if (host == null || lensHost?.get() === host) {
             lensHost = null
             lensAlpha = 0f

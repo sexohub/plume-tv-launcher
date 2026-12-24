@@ -320,6 +320,7 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             val hidden = rowHiddenSet()
             val nameMode = rowNames()
             val useRowLens = items == Items.ROW && !isBannerStyle(iconStyle()) && glassActive() && look.glass.active == MATERIAL && ValueAnimator.areAnimatorsEnabled()
+            if (useRowLens) glass.ownRowLens(appRow)
             val tiles = sortedApps().filter { inRow(it.pkg, hidden, it.extra) }.map {
                 // A banner in an icon-size column fills the line, as its picture carries the name.
                 val label = items != Items.ROW && nameMode != "never" && iconSize == null
@@ -353,7 +354,10 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             lastApp = lastTag?.let { viewFor(it) }
             showNames()
             alignRow()
-            if (takeFocus) (tiles.firstOrNull { it.tag == focusedTag } ?: tiles[0]).requestFocus()
+            if (takeFocus) {
+                val target = tiles.firstOrNull { it.tag == focusedTag } ?: tiles[0]
+                if (!target.requestFocus() && useRowLens) primeRowMotion(appRow, target)
+            }
             restoreAppScroll() // a recreate's saved apps scroll lands once the tiles exist, focus ref or not
             if (!prefs.getBoolean("tip_move", false)) {
                 prefs.edit().putBoolean("tip_move", true).apply()
