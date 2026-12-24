@@ -3,6 +3,7 @@ package dev.plume.home
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -18,6 +19,9 @@ import dev.plume.MainActivity
 import dev.plume.MainActivity.Companion.HDMI
 import dev.plume.home.focusKey
 import dev.plume.remote.Remap
+import dev.plume.theme.Items
+import dev.plume.ui.MATERIAL
+import dev.plume.wallpaper.glassActive
 import java.lang.ref.WeakReference
 
 private const val TV_SETTINGS = "com.android.tv.settings"
@@ -217,14 +221,31 @@ internal fun MainActivity.startApp(intent: Intent, from: View?) {
 internal fun MainActivity.launch(app: App) {
     prefs.edit().putInt("n_" + app.pkg, prefs.getInt("n_" + app.pkg, 0) + 1).putLong("t_" + app.pkg, System.currentTimeMillis()).apply()
     if (prefs.getString("sort", "manual") == "usage") appsDirty = true
-    val from = currentFocus?.takeIf { it.tag == app.pkg } // the tile that was pressed, not one a remote key opened it from
-    try {
-        if (app.pkg.startsWith(HDMI)) {
-            Remap.openInput(this, app.pkg.removePrefix(HDMI))
-            returnKey = focusKey(from)
-        } else startApp(app.launch, from)
-    } catch (e: Exception) {
-        (packageManager.getLeanbackLaunchIntentForPackage(app.pkg) ?: packageManager.getLaunchIntentForPackage(app.pkg))?.let { startApp(it, from) }
+    val row = homeApps.host
+    val from = currentFocus?.takeIf { it.tag == app.pkg }
+        ?: row?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.firstOrNull { it.tag == app.pkg } }
+    fun openNow() {
+        try {
+            if (app.pkg.startsWith(HDMI)) {
+                Remap.openInput(this, app.pkg.removePrefix(HDMI))
+                returnKey = focusKey(from)
+            } else startApp(app.launch, from)
+        } catch (e: Exception) {
+            (packageManager.getLeanbackLaunchIntentForPackage(app.pkg) ?: packageManager.getLaunchIntentForPackage(app.pkg))?.let { startApp(it, from) }
+        }
+    }
+    val playConnectedGroup = row != null &&
+        from != null &&
+        from.parent === row &&
+        homeApps.items == Items.ROW &&
+        !isBannerStyle(homeApps.iconStyle()) &&
+        glassActive() &&
+        look.glass.active == MATERIAL &&
+        ValueAnimator.areAnimatorsEnabled()
+    if (playConnectedGroup) {
+        launchWithConnectedGroup(row!!, from!!) { openNow() }
+    } else {
+        openNow()
     }
 }
 
