@@ -980,7 +980,7 @@ internal class GlassLayer(context: Context) : View(context) {
         withTint: Boolean = true,
         luminousLens: Boolean = false,
     ): Boolean {
-        if (Build.VERSION.SDK_INT < 33 || materialShaderFailed || rect.width() <= 1f || rect.height() <= 1f) return false
+        if (Build.VERSION.SDK_INT < 33 || materialShaderFailed || width <= 0 || height <= 0 || rect.width() <= 1f || rect.height() <= 1f) return false
         val rs = (materialShader as? RuntimeShader) ?: try {
             RuntimeShader(MATERIAL_GLASS_AGSL).also { materialShader = it }
         } catch (_: Throwable) {

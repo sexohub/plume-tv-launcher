@@ -79,6 +79,7 @@ import dev.plume.ui.FROSTED
 import dev.plume.ui.MATERIAL
 import dev.plume.ui.GlassBox
 import dev.plume.ui.MaterialMotion
+import dev.plume.ui.SpringConfig
 import dev.plume.ui.SpringState
 import dev.plume.ui.choreographExpansion
 import dev.plume.ui.dp
@@ -159,6 +160,12 @@ import dev.plume.MainActivity.Companion.DECELERATE
 // ---------- launcher settings panel (top-bar button; the Settings tile is Android's) ----------
 
 private val PANEL_MOTION_DRIVERS = WeakHashMap<MainActivity, PanelMotionDriver>()
+private val PANEL_CLOSE_SPRING = SpringConfig(260f, 0.94f, 0.0005f)
+
+private fun smoothstep(t: Float): Float {
+    val c = t.coerceIn(0f, 1f)
+    return c * c * (3f - 2f * c)
+}
 
 private class PanelMotionDriver(activity: MainActivity) {
     private val activityRef = WeakReference(activity)
@@ -192,9 +199,9 @@ private class PanelMotionDriver(activity: MainActivity) {
             val dt = if (lastNs == 0L) 1f / 60f else ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
             lastNs = now
 
-            val cfg = if (target > 0.5f) MaterialMotion.EXPAND_SPRING else MaterialMotion.COLLAPSE_SPRING
+            val cfg = if (target > 0.5f) MaterialMotion.EXPAND_SPRING else PANEL_CLOSE_SPRING
             val moving = expansion.step(target, cfg, dt)
-            val doneClosing = target == 0f && expansion.value <= 0.04f
+            val doneClosing = target == 0f && expansion.value <= 0.015f
             if (doneClosing) {
                 expansion.value = 0f
                 expansion.velocity = 0f
@@ -218,36 +225,53 @@ private class PanelMotionDriver(activity: MainActivity) {
     private fun applyFrame(a: MainActivity, panel: GlassBox, raw: Float) {
         val e = raw.coerceIn(0f, 1.15f)
         val clamped = raw.coerceIn(0f, 1f)
+        val opening = target > 0.5f
         val phases = choreographExpansion(clamped)
         val pw = panel.width.takeIf { it > 0 } ?: panel.layoutParams.width.coerceAtLeast(0)
         panel.pivotX = pw.toFloat()
         panel.pivotY = 0f
-        // Compact bead -> vertical travel -> widen after 60% on open; shrink after 35% on collapse.
-        val curveWidth = if (target > 0.5f) {
+        // Open: choreographed bead -> vertical drop -> widen. Close: single continuous smoothstep tuck & dissolve.
+        val curveWidth = if (opening) {
             0.18f * clamped + 0.82f * phases.widen
         } else {
-            1f - 0.82f * phases.shrink
+            smoothstep(clamped)
         }
         val startW = flipStartWidth
         val widthDrive = if (startW != null) {
-            val denom = if (target > 0.5f) (1f - flipStartE).coerceAtLeast(0.05f) else flipStartE.coerceAtLeast(0.05f)
-            val progress = ((if (target > 0.5f) clamped - flipStartE else flipStartE - clamped) / denom).coerceIn(0f, 1f)
+            val denom = if (opening) (1f - flipStartE).coerceAtLeast(0.05f) else flipStartE.coerceAtLeast(0.05f)
+            val progress = ((if (opening) clamped - flipStartE else flipStartE - clamped) / denom).coerceIn(0f, 1f)
             if (progress >= 1f) flipStartWidth = null
             startW + (curveWidth - startW) * progress
         } else curveWidth
         lastWidthDrive = widthDrive
-        panel.scaleX = (0.25f + 0.75f * widthDrive).coerceIn(0.2f, 1.05f)
-        panel.scaleY = (0.14f + 0.86f * e).coerceIn(0.1f, 1.05f)
-        panel.translationX = (1f - widthDrive) * -a.dp(12).toFloat()
-        panel.translationY = (1f - clamped) * a.dp(12).toFloat()
-        panel.glass.flatRight = clamped >= 0.96f
-        panel.alpha = (clamped / 0.35f).coerceIn(0f, 1f)
-        a.settingsScrim.alpha = 1f
-        a.spotlight.alpha = (clamped * 255).toInt()
-        for (i in 0 until panel.childCount) {
-            panel.getChildAt(i)?.alpha = phases.contentAlpha
+        val smooth = smoothstep(clamped)
+        val prevFlatRight = panel.glass.flatRight
+        val nextFlatRight = clamped >= 0.99f
+        panel.glass.flatRight = nextFlatRight
+        if (opening) {
+            panel.scaleX = (0.25f + 0.75f * widthDrive).coerceIn(0.2f, 1.05f)
+            panel.scaleY = (0.14f + 0.86f * e).coerceIn(0.1f, 1.05f)
+            panel.translationX = (1f - widthDrive) * -a.dp(10).toFloat()
+            panel.translationY = (1f - clamped) * a.dp(10).toFloat()
+            panel.alpha = (clamped / 0.35f).coerceIn(0f, 1f)
+            a.spotlight.alpha = (clamped * 255).toInt()
+            for (i in 0 until panel.childCount) {
+                panel.getChildAt(i)?.alpha = phases.contentAlpha
+            }
+        } else {
+            panel.scaleX = (0.30f + 0.70f * widthDrive).coerceIn(0.25f, 1.05f)
+            panel.scaleY = (0.22f + 0.78f * smooth).coerceIn(0.20f, 1.05f)
+            panel.translationX = (1f - widthDrive) * -a.dp(8).toFloat()
+            panel.translationY = (1f - smooth) * a.dp(8).toFloat()
+            panel.alpha = smoothstep((clamped / 0.72f).coerceIn(0f, 1f))
+            a.spotlight.alpha = (smooth * 255).toInt()
+            val childAlpha = smoothstep(((clamped - 0.55f) / 0.45f).coerceIn(0f, 1f))
+            for (i in 0 until panel.childCount) {
+                panel.getChildAt(i)?.alpha = childAlpha
+            }
         }
-        panel.invalidate()
+        a.settingsScrim.alpha = 1f
+        if (prevFlatRight != nextFlatRight || clamped < 0.99f) panel.invalidate()
     }
 
     fun open() {
@@ -280,7 +304,7 @@ private class PanelMotionDriver(activity: MainActivity) {
         }
         target = 0f
         onCollapsed = after
-        if (expansion.value <= 0.04f && !running) {
+        if (expansion.value <= 0.015f && !running) {
             resetVisuals(a, panel)
             onCollapsed = null
             after()

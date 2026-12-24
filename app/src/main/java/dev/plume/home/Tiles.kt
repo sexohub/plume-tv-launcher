@@ -36,6 +36,7 @@ import dev.plume.MainActivity.Companion.HDMI
 import dev.plume.MainActivity.Companion.INK_MARK
 import dev.plume.MainActivity.Companion.ROW_TILES
 import dev.plume.R
+import dev.plume.theme.Items
 import dev.plume.ui.FROSTED
 import dev.plume.ui.MATERIAL
 import dev.plume.ui.MaterialMotion
@@ -402,7 +403,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
     fun useMaterialMotion(): Boolean =
         glassActive() && look.glass.active == MATERIAL
     fun usesRowLens(parent: ViewGroup?): Boolean =
-        useMaterialMotion() && parent != null && parent === homeApps.host && !isBannerStyle(homeApps.iconStyle())
+        useMaterialMotion() && parent != null && parent === homeApps.host && homeApps.items == Items.ROW && !isBannerStyle(homeApps.iconStyle())
 
     fun applyFocus(focused: Boolean) {
         if (focused && (v.width <= 0 || v.height <= 0)) {
@@ -456,7 +457,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
         false
     }
     v.setOnKeyListener { view, keyCode, ev ->
-        if (useMaterialMotion() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
+        if (useMaterialMotion() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
             val parent = view.parent as? ViewGroup
             val driver = parent?.let { ROW_MOTION_DRIVERS.getOrPut(it) { RowMotionDriver(this, it) } }
             when (ev.action) {
@@ -572,6 +573,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
     private val lensAlpha = SpringState(0f, 0f)
     private val lensCornerPx = SpringState(0f, 0f)
     private val lensPress = SpringState(0f, 0f)
+    private val lensLaunch = SpringState(0f, 0f)
     private var lensPressing = false
     private var lensPendingRelease = false
     private var pendingLaunch: (() -> Unit)? = null
@@ -608,12 +610,15 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         lensAlpha.velocity = 0f
         lensPress.value = 0f
         lensPress.velocity = 0f
+        lensLaunch.value = 0f
+        lensLaunch.velocity = 0f
     }
 
     private fun isRowLensHost(parent: ViewGroup): Boolean =
         activity.glassActive() &&
             activity.look.glass.active == MATERIAL &&
             parent === activity.homeApps.host &&
+            activity.homeApps.items == Items.ROW &&
             !isBannerStyle(activity.homeApps.iconStyle())
 
     private fun currentTargetGeometry(v: View): FloatArray =
@@ -654,13 +659,13 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
             if (rowLens) {
                 val launch = pendingLaunch
                 val launchElapsed = if (launch != null) SystemClock.uptimeMillis() - pendingLaunchAtMs else 0L
-                val launchReady = launch != null && ((lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD && launchElapsed >= 180L) || launchElapsed >= 300L)
+                val launchReady = launch != null && ((lensPress.value >= 0.85f && launchElapsed >= 250L) || launchElapsed >= 360L)
                 if (launchReady) {
                     pendingLaunch = null
                     pendingLaunchAtMs = 0L
                     lensPressing = false
                     lensPendingRelease = false
-                    if (!activity.isDestroyed) launch.invoke()
+                    if (!activity.isDestroyed && !activity.isFinishing) launch.invoke()
                 } else if (lensPendingRelease && lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD) {
                     lensPressing = false
                     lensPendingRelease = false
@@ -668,6 +673,8 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 val pressTarget = if (lensPressing || lensPendingRelease || pendingLaunch != null) 1f else 0f
                 val pressCfg = if (pressTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING
                 if (lensPress.step(pressTarget, pressCfg, dt)) anyMoving = true
+                val launchTarget = if (pendingLaunch != null) 1f else 0f
+                if (lensLaunch.step(launchTarget, if (launchTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
 
                 if (active != null && active.width > 0 && active.height > 0) {
                     val g = currentTargetGeometry(active)
@@ -707,7 +714,9 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 val distY = abs(lensToCy - lensFromCy)
                 val stretch = sin(tClamped * PI).toFloat()
                 val horizontal = distX >= distY
-                val pressScale = 1f + (MaterialMotion.PRESS_SCALE - 1f) * lensPress.value
+                val pressAmt = lensPress.value.coerceAtLeast(0f)
+                val launchAmt = lensLaunch.value.coerceAtLeast(0f)
+                val pressScale = 1f + (MaterialMotion.PRESS_SCALE - 1f) * pressAmt + 0.08f * launchAmt
                 val pad = 4f * density
                 val drawW = (lensCurW + pad * 2f + if (horizontal) minOf(distX * 0.26f, 34f * density) * stretch else -minOf(distY * 0.06f, 7f * density) * stretch) * pressScale
                 val drawH = (lensCurH + pad * 2f + if (!horizontal) minOf(distY * 0.26f, 34f * density) * stretch else -minOf(distX * 0.06f, 7f * density) * stretch) * pressScale
@@ -715,24 +724,26 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 val activeMeta = active?.let { TILE_MOTION_META[it] }
                 val restR = maxOf(activeMeta?.restRadiusPx ?: (18f * density), 18f * density)
                 val heightDp = if (lensCurH > 0f) lensCurH / density else 96f
-                val cornerTarget = if (lensPress.value > 0.08f) {
-                    val pressedR = maxOf(restR, minOf(maxOf(materialPressedCornerDp(heightDp) * density, 24f * density), minOf(drawW, drawH) * 0.42f))
-                    restR + (pressedR - restR) * lensPress.value.coerceIn(0f, 1f)
+                val morphAmt = maxOf(lensPress.value, lensLaunch.value).coerceIn(0f, 1f)
+                val cornerTarget = if (morphAmt > 0.06f) {
+                    val maxPill = minOf(drawW, drawH) * 0.45f
+                    val baseTarget = maxOf(materialPressedCornerDp(heightDp) * density, 24f * density) + 4f * density * launchAmt
+                    val pressedR = maxOf(restR, minOf(baseTarget, maxPill))
+                    restR + (pressedR - restR) * morphAmt
                 } else restR
                 if (lensCornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
 
                 val lensA = lensAlpha.value.coerceIn(0f, 1f)
-                val pressAmt = lensPress.value.coerceAtLeast(0f)
                 val actorIdx = if (active != null) parent.indexOfChild(active) else -1
                 val hasLeft = actorIdx > 0
                 val hasRight = actorIdx >= 0 && actorIdx < parent.childCount - 1
                 val actorW = if (active != null && active.width > 0) active.width.toFloat() else 0f
-                // Split the actor's 1.12x horizontal growth between adjacent neighbors (all to the lone side at ends).
-                val totalGrowthX = actorW * (MaterialMotion.PRESS_SCALE - 1f) * pressAmt
-                val splitLeft = if (hasLeft) totalGrowthX * (if (hasRight) 0.55f else 1f) else 0f
-                val splitRight = if (hasRight) totalGrowthX * (if (hasLeft) 0.55f else 1f) else 0f
+                // Split actor's growth across adjacent neighbors with extra Connected Group push during app launch.
+                val totalGrowthX = actorW * (0.16f * pressAmt + 0.14f * launchAmt)
+                val splitLeft = if (hasLeft) totalGrowthX * (if (hasRight) 0.62f else 1f) else 0f
+                val splitRight = if (hasRight) totalGrowthX * (if (hasLeft) 0.62f else 1f) else 0f
 
-                // Connected Group: actor grows smoothly to 1.12x while neighbors squish and shove on unclamped REACTOR_SPRING.
+                // Connected Group: actor swells cleanly while neighbors shove outward and squish on REACTOR_SPRING.
                 for (i in 0 until parent.childCount) {
                     val child = parent.getChildAt(i) ?: continue
                     val meta = TILE_MOTION_META[child] ?: continue
@@ -752,25 +763,25 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     val targetShove: Float
                     val targetSquish: Float
                     when {
-                        actorIdx < 0 || pressAmt <= 0.001f -> {
+                        actorIdx < 0 || (pressAmt <= 0.001f && launchAmt <= 0.001f) -> {
                             targetShove = 0f
                             targetSquish = 1f
                         }
                         i == actorIdx - 1 -> {
                             targetShove = -splitLeft
-                            targetSquish = (1f - (splitLeft * 0.45f) / childW).coerceIn(0.84f, 1f)
+                            targetSquish = (1f - (splitLeft * 0.55f) / childW).coerceIn(0.78f, 1f)
                         }
                         i == actorIdx + 1 -> {
                             targetShove = splitRight
-                            targetSquish = (1f - (splitRight * 0.45f) / childW).coerceIn(0.84f, 1f)
+                            targetSquish = (1f - (splitRight * 0.55f) / childW).coerceIn(0.78f, 1f)
                         }
                         i == actorIdx - 2 -> {
-                            targetShove = -splitLeft * 0.35f
-                            targetSquish = 1f
+                            targetShove = -splitLeft * 0.42f
+                            targetSquish = (1f - (splitLeft * 0.16f) / childW).coerceIn(0.90f, 1f)
                         }
                         i == actorIdx + 2 -> {
-                            targetShove = splitRight * 0.35f
-                            targetSquish = 1f
+                            targetShove = splitRight * 0.42f
+                            targetSquish = (1f - (splitRight * 0.16f) / childW).coerceIn(0.90f, 1f)
                         }
                         else -> {
                             targetShove = 0f
@@ -780,11 +791,12 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     if (rig.shoveX.step(targetShove, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
                     if (rig.squishX.step(targetSquish, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
 
-                    val iconScale = 1f + (0.07f * prox + 0.05f * prox * pressAmt) * lensA
+                    val iconScale = 1f + (0.07f * prox + 0.07f * prox * pressAmt + 0.09f * prox * launchAmt) * lensA
                     child.translationX = rig.shoveX.value
                     child.scaleX = iconScale * rig.squishX.value
                     child.scaleY = iconScale
-                    child.alpha = 1f - 0.28f * lensA * (1f - prox)
+                    val dimAmt = (0.28f + 0.22f * launchAmt).coerceAtMost(0.50f)
+                    child.alpha = 1f - dimAmt * lensA * (1f - prox)
                 }
 
                 if (lensA > 0.01f && drawW > 1f && drawH > 1f) {
@@ -888,7 +900,8 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 lensH = g[3]
                 lensTravel.value = 1f
                 lensTravel.velocity = 0f
-                lensCornerPx.value = TILE_MOTION_META[v]?.restRadiusPx ?: (16f * parent.resources.displayMetrics.density)
+                val d = parent.resources.displayMetrics.density
+                lensCornerPx.value = maxOf(TILE_MOTION_META[v]?.restRadiusPx ?: (18f * d), 18f * d)
                 lensCornerPx.velocity = 0f
             }
         }
