@@ -456,7 +456,7 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
         false
     }
     v.setOnKeyListener { view, keyCode, ev ->
-        if (useMaterialMotion() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
+        if (useMaterialMotion() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
             val parent = view.parent as? ViewGroup
             val driver = parent?.let { ROW_MOTION_DRIVERS.getOrPut(it) { RowMotionDriver(this, it) } }
             when (ev.action) {
@@ -668,21 +668,22 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
 
                 val alphaTarget = if (active != null && lensInitialized) 1f else 0f
                 if (lensAlpha.step(alphaTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
-                // Calm, critically damped glide so DPAD hops never overshoot past the destination icon.
-                if (lensTravel.step(1f, MaterialMotion.COLLAPSE_SPRING, dt)) anyMoving = true
+                // Elastic Actor spring with subtle overshoot so hops feel unmistakably fluid and tactile.
+                if (lensTravel.step(1f, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
 
-                val t = lensTravel.value.coerceIn(0f, 1f)
-                lensCurCx = lensFromCx + (lensToCx - lensFromCx) * t
-                lensCurCy = lensFromCy + (lensToCy - lensFromCy) * t
-                lensCurW = lensFromW + (lensW - lensFromW) * t
-                lensCurH = lensFromH + (lensH - lensFromH) * t
+                val tRaw = lensTravel.value
+                val tClamped = tRaw.coerceIn(0f, 1f)
+                lensCurCx = lensFromCx + (lensToCx - lensFromCx) * tRaw
+                lensCurCy = lensFromCy + (lensToCy - lensFromCy) * tRaw
+                lensCurW = lensFromW + (lensW - lensFromW) * tClamped
+                lensCurH = lensFromH + (lensH - lensFromH) * tClamped
                 val distX = abs(lensToCx - lensFromCx)
                 val distY = abs(lensToCy - lensFromCy)
-                val stretch = sin(t * PI).toFloat()
+                val stretch = sin(tClamped * PI).toFloat()
                 val horizontal = distX >= distY
                 val pressScale = 1f + (MaterialMotion.PRESS_SCALE - 1f) * lensPress.value
-                val drawW = (lensCurW + if (horizontal) minOf(distX * 0.24f, 34f * density) * stretch else -minOf(distY * 0.06f, 6f * density) * stretch) * pressScale
-                val drawH = (lensCurH + if (!horizontal) minOf(distY * 0.24f, 34f * density) * stretch else -minOf(distX * 0.06f, 6f * density) * stretch) * pressScale
+                val drawW = (lensCurW + if (horizontal) minOf(distX * 0.28f, 38f * density) * stretch else -minOf(distY * 0.08f, 8f * density) * stretch) * pressScale
+                val drawH = (lensCurH + if (!horizontal) minOf(distY * 0.28f, 38f * density) * stretch else -minOf(distX * 0.08f, 8f * density) * stretch) * pressScale
 
                 val activeMeta = active?.let { TILE_MOTION_META[it] }
                 val restR = activeMeta?.restRadiusPx ?: (16f * density)
@@ -694,12 +695,10 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 if (lensCornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
 
                 val lensA = lensAlpha.value.coerceIn(0f, 1f)
-                // Sibling icons stay calm and grounded; brighten gently near the lens and return to 1f when unfocused.
+                // Focused icon subtly springs up inside the lens; siblings stay calm and return to 1f when unfocused.
                 for (i in 0 until parent.childCount) {
                     val child = parent.getChildAt(i) ?: continue
                     val meta = TILE_MOTION_META[child] ?: continue
-                    if (child.scaleX != 1f) child.scaleX = 1f
-                    if (child.scaleY != 1f) child.scaleY = 1f
                     if (child.translationX != 0f) child.translationX = 0f
                     if (child.translationY != 0f) child.translationY = 0f
                     if (child.translationZ != 0f) child.translationZ = 0f
@@ -711,7 +710,10 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     val span = maxOf(child.width, child.height).toFloat().coerceAtLeast(1f)
                     val d = abs(cx - lensCurCx) + abs(cy - lensCurCy)
                     val prox = (1f - d / span).coerceIn(0f, 1f)
-                    child.alpha = 1f - 0.18f * lensA * (1f - prox)
+                    val iconScale = 1f + (0.07f * prox + 0.05f * prox * lensPress.value) * lensA
+                    child.scaleX = iconScale
+                    child.scaleY = iconScale
+                    child.alpha = 1f - 0.20f * lensA * (1f - prox)
                 }
 
                 if (lensA > 0.01f && drawW > 1f && drawH > 1f) {

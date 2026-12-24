@@ -1004,13 +1004,13 @@ internal class GlassLayer(context: Context) : View(context) {
         rs.setFloatUniform("tint", tr, tg, tb, ta)
         rs.setFloatUniform("bevelWidth", bevelDp * onePx)
         rs.setFloatUniform("extrusion", extrusionDp * onePx)
-        rs.setFloatUniform("strength", (24f + 8f * f) * onePx)
-        rs.setFloatUniform("aberration", (5f + 2f * f) * onePx)
+        rs.setFloatUniform("strength", (28f + 12f * f) * onePx)
+        rs.setFloatUniform("aberration", (6f + 3f * f) * onePx)
         rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
         rs.setFloatUniform("fresnelPower", 1.15f)
         rs.setFloatUniform("rimSharpness", 4f)
-        rs.setFloatUniform("rimStrength", 0.65f + 0.30f * f)
-        rs.setFloatUniform("rimFloor", 0.14f + 0.08f * f)
+        rs.setFloatUniform("rimStrength", 0.80f + 0.35f * f)
+        rs.setFloatUniform("rimFloor", 0.22f + 0.14f * f)
         materialPaint.shader = rs
         materialPaint.alpha = alpha
         c.drawRoundRect(rect, rx, ry, materialPaint)
