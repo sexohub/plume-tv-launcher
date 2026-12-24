@@ -957,7 +957,8 @@ class MainActivity : Activity() {
             }
         }
 
-        private val scrimAlpha get() = glassLook().active?.scrim ?: SCRIM_ALPHA
+        private var dimFactor = 1f
+        private val scrimAlpha get() = ((glassLook().active?.scrim ?: SCRIM_ALPHA) * dimFactor).toInt().coerceIn(0, 255)
 
         override fun draw(c: Canvas) {
             val dim = scrimAlpha shl 24
@@ -974,7 +975,13 @@ class MainActivity : Activity() {
             c.restore()
         }
 
-        override fun setAlpha(a: Int) {}
+        override fun setAlpha(a: Int) {
+            val next = a.coerceIn(0, 255) / 255f
+            if (dimFactor != next) {
+                dimFactor = next
+                invalidateSelf()
+            }
+        }
         override fun setColorFilter(f: ColorFilter?) {}
         @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
     }

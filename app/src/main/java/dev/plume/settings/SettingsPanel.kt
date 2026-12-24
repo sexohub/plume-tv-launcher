@@ -162,6 +162,9 @@ private class PanelMotionDriver(activity: MainActivity) {
     private val activityRef = WeakReference(activity)
     private val expansion = SpringState(0f, 0f)
     private var target = 0f
+    private var lastWidthDrive = 0f
+    private var flipStartWidth: Float? = null
+    private var flipStartE = 0f
     private var running = false
     private var lastNs = 0L
     private var onCollapsed: (() -> Unit)? = null
@@ -205,18 +208,28 @@ private class PanelMotionDriver(activity: MainActivity) {
         val e = raw.coerceIn(0f, 1.15f)
         val clamped = raw.coerceIn(0f, 1f)
         val phases = choreographExpansion(clamped)
-        panel.pivotX = panel.width.toFloat()
+        val pw = panel.width.takeIf { it > 0 } ?: panel.layoutParams.width.coerceAtLeast(0)
+        panel.pivotX = pw.toFloat()
         panel.pivotY = 0f
         // Compact bead -> vertical travel -> widen after 60% on open; shrink after 35% on collapse.
-        val widthDrive = if (target > 0.5f) {
+        val curveWidth = if (target > 0.5f) {
             0.18f * clamped + 0.82f * phases.widen
         } else {
             1f - 0.82f * phases.shrink
         }
+        val startW = flipStartWidth
+        val widthDrive = if (startW != null) {
+            val denom = if (target > 0.5f) (1f - flipStartE).coerceAtLeast(0.05f) else flipStartE.coerceAtLeast(0.05f)
+            val progress = ((if (target > 0.5f) clamped - flipStartE else flipStartE - clamped) / denom).coerceIn(0f, 1f)
+            if (progress >= 1f) flipStartWidth = null
+            startW + (curveWidth - startW) * progress
+        } else curveWidth
+        lastWidthDrive = widthDrive
         panel.scaleX = (0.25f + 0.75f * widthDrive).coerceIn(0.2f, 1.05f)
         panel.scaleY = (0.14f + 0.86f * e).coerceIn(0.1f, 1.05f)
-        panel.alpha = (0.25f + 0.75f * clamped).coerceIn(0f, 1f)
-        a.settingsScrim.alpha = clamped
+        panel.alpha = (0.4f + 0.6f * clamped).coerceIn(0f, 1f)
+        a.settingsScrim.alpha = 1f
+        a.spotlight.alpha = (clamped * 255).toInt()
         for (i in 0 until panel.childCount) {
             panel.getChildAt(i)?.alpha = phases.contentAlpha
         }
@@ -228,11 +241,16 @@ private class PanelMotionDriver(activity: MainActivity) {
         val panel = a.findViewById<GlassBox>(R.id.settingsPanel)
         val wasClosed = a.settingsScrim.visibility != View.VISIBLE
         onCollapsed = null
-        target = 1f
         if (wasClosed) {
             expansion.value = 0f
             expansion.velocity = 0f
+            lastWidthDrive = 0f
+            flipStartWidth = null
+        } else if (target <= 0.5f) {
+            flipStartWidth = lastWidthDrive
+            flipStartE = expansion.value.coerceIn(0f, 1f)
         }
+        target = 1f
         applyFrame(a, panel, expansion.value)
         schedule(panel)
     }
@@ -240,6 +258,12 @@ private class PanelMotionDriver(activity: MainActivity) {
     fun close(after: () -> Unit) {
         val a = activityRef.get() ?: return
         val panel = a.findViewById<GlassBox>(R.id.settingsPanel)
+        if (target > 0.5f && expansion.value < 0.99f) {
+            flipStartWidth = lastWidthDrive
+            flipStartE = expansion.value.coerceIn(0f, 1f)
+        } else if (target > 0.5f) {
+            flipStartWidth = null
+        }
         target = 0f
         onCollapsed = after
         if (expansion.value <= 0.01f && !running) {
@@ -258,6 +282,8 @@ private class PanelMotionDriver(activity: MainActivity) {
         target = 0f
         expansion.value = 0f
         expansion.velocity = 0f
+        lastWidthDrive = 0f
+        flipStartWidth = null
         lastNs = 0L
         panel.removeCallbacks(tick)
         running = false
@@ -269,6 +295,7 @@ private class PanelMotionDriver(activity: MainActivity) {
         panel.scaleY = 1f
         panel.alpha = 1f
         a.settingsScrim.alpha = 1f
+        a.spotlight.alpha = 255
         for (i in 0 until panel.childCount) {
             panel.getChildAt(i)?.alpha = 1f
         }
@@ -348,6 +375,7 @@ internal fun MainActivity.closeLauncherSettings(immediate: Boolean) {
         panel.alpha = 1f
         for (i in 0 until panel.childCount) panel.getChildAt(i)?.alpha = 1f
         settingsScrim.alpha = 1f
+        spotlight.alpha = 255
         // The hidden panel does not keep its last page alive: its rows hold views, drawables and thumbnails,
         // and keeping them made every theme switch report +88 Views. The next open rebuilds the page.
         settingsList.removeAllViews()

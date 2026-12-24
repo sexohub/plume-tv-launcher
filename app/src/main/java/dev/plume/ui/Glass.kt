@@ -649,6 +649,7 @@ internal class GlassLayer(context: Context) : View(context) {
     private var materialShaderFailed = false
     private var materialShader: Any? = null // RuntimeShader on API 33+, kept as Any to stay safe on minSdk 26
     private val materialPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val lensTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     // Single traveling liquid glass lens for the central TV apps row (replaces per-tile Material Glass stacking).
     private var lensHost: WeakReference<android.view.ViewGroup>? = null
     private var lensCx = 0f
@@ -753,6 +754,9 @@ internal class GlassLayer(context: Context) : View(context) {
         }
     }
 
+    /** True while [host] owns the active traveling row lens. */
+    fun hasRowLens(host: android.view.ViewGroup): Boolean = lensHost?.get() === host && lensAlpha > 0.01f
+
     /** The blurred wallpaper, or null for none (a plain background has nothing to blur). */
     fun setBlur(px: IntArray?) = setBlurBitmap(px?.let { Bitmap.createBitmap(it, GLASS_W, GLASS_H, Bitmap.Config.ARGB_8888) })
 
@@ -850,7 +854,8 @@ internal class GlassLayer(context: Context) : View(context) {
             c.save()
             c.clipRect(visible.left - ox.toFloat(), visible.top - oy.toFloat(), visible.right - ox.toFloat(), visible.bottom - oy.toFloat())
             val sh = sharpShader
-            val usedMaterialShader = material && s != null && drawMaterialShader(c, s, rx, ry, alpha, litAmt)
+            // Regular tiles still paint their rimCard tint on top, so skip shader tinting to prevent double-tinting.
+            val usedMaterialShader = material && s != null && drawMaterialShader(c, s, rx, ry, alpha, litAmt, withTint = false)
             if (sharp != null && !usedMaterialShader && !t.area.isEmpty && (t.image == null || t.bakedArea != t.area)) needsBake = true
             if (usedMaterialShader) {
                 // Rendered in one beveled AGSL pass with refraction, chromatic aberration, and directional Fresnel rim.
@@ -936,7 +941,15 @@ internal class GlassLayer(context: Context) : View(context) {
      * subtle RGB chromatic aberration, tonal tint, and directional mirrored Fresnel rim lighting.
      * Returns false on API < 33 or if the GPU refuses the shader, letting the Canvas fallback paint cleanly.
      */
-    private fun drawMaterialShader(c: Canvas, backdrop: BitmapShader, rx: Float, ry: Float, alpha: Int, litAmt: Float): Boolean {
+    private fun drawMaterialShader(
+        c: Canvas,
+        backdrop: BitmapShader,
+        rx: Float,
+        ry: Float,
+        alpha: Int,
+        litAmt: Float,
+        withTint: Boolean = true,
+    ): Boolean {
         if (Build.VERSION.SDK_INT < 33 || materialShaderFailed || rect.width() <= 1f || rect.height() <= 1f) return false
         val rs = (materialShader as? RuntimeShader) ?: try {
             RuntimeShader(MATERIAL_GLASS_AGSL).also { materialShader = it }
@@ -960,7 +973,7 @@ internal class GlassLayer(context: Context) : View(context) {
         val tb = Color.blue(tint) / 255f
         val f = litAmt.coerceIn(0f, 1f)
         val baseA = (MATERIAL.tintRest + (MATERIAL.tintLit - MATERIAL.tintRest) * f) / 255f
-        val ta = if (tint != 0) maxOf(baseA, Color.alpha(tint) / 255f * (0.40f + 0.15f * f)) else 0f
+        val ta = if (withTint && tint != 0) maxOf(baseA, Color.alpha(tint) / 255f * (0.40f + 0.15f * f)) else 0f
         rs.setInputShader("background", bg)
         rs.setFloatUniform("center", rect.centerX(), rect.centerY())
         rs.setFloatUniform("halfSize", rect.width() / 2f, rect.height() / 2f)
@@ -1007,13 +1020,29 @@ internal class GlassLayer(context: Context) : View(context) {
             c.clipRect(lensClip.left - ox.toFloat(), lensClip.top - oy.toFloat(), lensClip.right - ox.toFloat(), lensClip.bottom - oy.toFloat())
         }
 
-        val usedShader = drawMaterialShader(c, backdrop, crx, cry, a, lensFocusAmt)
+        val usedShader = drawMaterialShader(c, backdrop, crx, cry, a, lensFocusAmt, withTint = true)
         if (!usedShader) {
-            matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
-            matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-            backdrop.setLocalMatrix(matrix)
-            paint.alpha = a
-            c.drawRoundRect(rect, crx, cry, paint)
+            val sh = sharpShader
+            if (sh != null) {
+                matrix.set(sharpBase)
+                matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
+                sh.setLocalMatrix(matrix)
+                lensPaint.shader = sh
+                lensPaint.alpha = a
+                c.drawRoundRect(rect, crx, cry, lensPaint)
+            } else {
+                matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
+                matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
+                backdrop.setLocalMatrix(matrix)
+                paint.shader = backdrop
+                paint.alpha = a
+                c.drawRoundRect(rect, crx, cry, paint)
+            }
+            if (materialTint != 0) {
+                lensTintPaint.color = materialTint
+                lensTintPaint.alpha = (Color.alpha(materialTint) * a / 255).coerceIn(0, 255)
+                c.drawRoundRect(rect, crx, cry, lensTintPaint)
+            }
             light(c, crx, cry, a, lit = true, sheen = true, litAmt = lensFocusAmt)
         }
         c.restore()
@@ -1076,7 +1105,7 @@ internal class GlassLayer(context: Context) : View(context) {
         c.clipRect(rect.left, rect.top, rect.right, rect.top + rect.height() / 3)
         val h = onePx / 2
         rect.inset(h, h)
-        c.drawRoundRect(rect, rx - h, ry - h, glintPaint)
+        c.drawRoundRect(rect, maxOf(0f, rx - h), maxOf(0f, ry - h), glintPaint)
         rect.inset(-h, -h)
         c.restore()
     }
@@ -1200,21 +1229,31 @@ internal class GlassDrawable(private val host: View) : android.graphics.drawable
         if (flatRight) rect.right += round
         shader?.let { s ->
             host.getLocationOnScreen(at)
-            val x = (at[0] + bounds.left).toFloat()
-            val y = (at[1] + bounds.top).toFloat()
+            var effSx = host.scaleX
+            var effSy = host.scaleY
+            var p = host.parent
+            while (p is View) {
+                effSx *= p.scaleX
+                effSy *= p.scaleY
+                p = p.parent
+            }
+            val safeSx = if (kotlin.math.abs(effSx) > 0.01f) effSx else 1f
+            val safeSy = if (kotlin.math.abs(effSy) > 0.01f) effSy else 1f
+            val x = at[0] + bounds.left * safeSx
+            val y = at[1] + bounds.top * safeSy
             val r = ref
             if (r != null && r.isAttachedToWindow && r.width > 0 && r.height > 0) {
                 // The blur covers the activity's wallpaper, not the display: a menu or a panel in another window
-                // finds its place in that same picture, and a window inset by system bars still lines up.
+                // finds its place in that same picture, and scaling compensates for animated transforms (SettingsPanel).
                 r.getLocationOnScreen(origin)
                 val sx = r.width.toFloat() / GLASS_W
                 val sy = r.height.toFloat() / GLASS_H
-                matrix.setScale(sx, sy)
-                matrix.postTranslate(origin[0] - x, origin[1] - y)
+                matrix.setScale(sx / safeSx, sy / safeSy)
+                matrix.postTranslate((origin[0] - x) / safeSx, (origin[1] - y) / safeSy)
             } else {
                 val m = glassMapping(host.resources.displayMetrics.widthPixels, host.resources.displayMetrics.heightPixels, x.toInt(), y.toInt())
-                matrix.setScale(m[0], m[1])
-                matrix.postTranslate(m[2], m[3])
+                matrix.setScale(m[0] / safeSx, m[1] / safeSy)
+                matrix.postTranslate(m[2] / safeSx, m[3] / safeSy)
             }
             s.setLocalMatrix(matrix)
             paint.shader = s

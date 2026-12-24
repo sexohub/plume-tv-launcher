@@ -11,6 +11,7 @@ import dev.plume.MainActivity.Companion.ROW_ALIGN
 import dev.plume.MainActivity.Companion.EDIT_KEYS
 import dev.plume.MainActivity.Companion.HDMI
 import dev.plume.MainActivity.Companion.INK_MARK
+import android.animation.ValueAnimator
 import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.Color
@@ -47,8 +48,10 @@ import dev.plume.home.tile
 import dev.plume.remote.Remap
 import dev.plume.ui.fittingLabel
 import dev.plume.ui.FittingLabel
+import dev.plume.ui.MATERIAL
 import dev.plume.ui.ancestor
 import dev.plume.ui.dp
+import dev.plume.wallpaper.glassActive
 import java.io.IOException
 import java.lang.ref.WeakReference
 import dev.plume.settings.renderSettings
@@ -311,10 +314,12 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
                 requestLayout()
             }
             val lastTag = lastApp?.tag as? String // the rebuilt row remembers the same app, even when focus is elsewhere
+            resetRowMotion(appRow)
             appRow.removeAllViews()
             (appRow as? GridLayout)?.columnCount = columns // after removeAllViews: GridLayout rejects a count below its children's
             val hidden = rowHiddenSet()
             val nameMode = rowNames()
+            val useRowLens = items == Items.ROW && !isBannerStyle(iconStyle()) && glassActive() && look.glass.active == MATERIAL && ValueAnimator.areAnimatorsEnabled()
             val tiles = sortedApps().filter { inRow(it.pkg, hidden, it.extra) }.map {
                 // A banner in an icon-size column fills the line, as its picture carries the name.
                 val label = items != Items.ROW && nameMode != "never" && iconSize == null
@@ -323,6 +328,7 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             if (tiles.isEmpty()) return showNames()
             tiles.forEachIndexed { i, t ->
                 t.id = View.generateViewId()
+                if (useRowLens && t.backgroundTintList == null) t.background = null
                 val params = if (items == Items.ROW) {
                     LinearLayout.LayoutParams(rowWidth(i), tileH).apply { if (i > 0) marginStart = gap }
                 } else {
