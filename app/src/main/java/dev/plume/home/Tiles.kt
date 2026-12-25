@@ -67,7 +67,7 @@ internal fun iconStyleOf(stored: String?, oldColour: Boolean) =
  * Raster banners narrower than the tile they will fill fall back to the app's mark instead of being stretched;
  * scalable (vector/adaptive) artwork has no raster source and stays sharp at any size.
  */
-internal fun MainActivity.bannerTile(a: App, art: Drawable? = null): View? {
+internal fun MainActivity.bannerTile(a: App, art: Drawable? = null, isPackArt: Boolean = art != null): View? {
     if (a.pkg.startsWith(HDMI)) return null
     val banner = art ?: homeApps.appBanner(a) ?: return null
     // Compare against the tile it will actually fill at the current Size setting, not the Standard tile: a 320×180
@@ -75,7 +75,7 @@ internal fun MainActivity.bannerTile(a: App, art: Drawable? = null): View? {
     // Largest (or at a high-density UI). Pack art is already decoded for the tile, so allow the small tolerance of
     // its per-icon pixel cap before treating it as too small.
     val targetWidth = homeApps.bannerTargetWidth()
-    val neededWidth = if (art != null && targetWidth != null) targetWidth * 15 / 16 else targetWidth
+    val neededWidth = if (isPackArt && targetWidth != null) minOf(targetWidth * 15 / 16, MAX_PACK_BITMAP_SIDE) else targetWidth
     val sourceWidth = banner.rasterSourceWidth()
     if (neededWidth != null && sourceWidth in 1 until neededWidth) return null
     // Drawn once, centre-cropped, at the tile's exact size: a row of banners then costs ~80 KB each, not the
@@ -150,16 +150,17 @@ private fun bannerBitmap(banner: Drawable, w: Int): Bitmap? {
 internal fun MainActivity.appTile(a: App, labeled: Boolean = true, window: Boolean = false, forceName: Boolean = false): View {
     val component = if (a.pkg.startsWith(HDMI)) null else a.launch.component?.flattenToString()
     val bannerRow = !labeled && !window && isBannerStyle(homeApps.iconStyle())
+    val uploadedBanner = if (bannerRow) AppPictures.read(this, a.pkg, banner = true) else null
     if (bannerRow) {
         // Order: the person's uploaded banner, then banner-shaped pack art, then the app's own banner. All go
         // through bannerTile, so Banner and Monochrome banner treat them the same at every row size.
-        val art = component?.takeIf { AppPictures.read(this, a.pkg, banner = true) == null }
-            ?.let { iconPack?.banner(resources, it) }
-        bannerTile(a, art)?.let { it.contentDescription = a.label; return it }
+        val packArt = if (uploadedBanner == null) component?.let { iconPack?.banner(resources, it) } else null
+        bannerTile(a, uploadedBanner ?: packArt, isPackArt = packArt != null)?.let { it.contentDescription = a.label; return it }
     }
+    val uploadedIcon = if (!labeled && !a.pkg.startsWith(HDMI) && !bannerRow) AppPictures.read(this, a.pkg, banner = false) else null
     component?.let { iconPack?.icon(resources, it) }?.let { packed ->
         // A person's uploaded icon keeps precedence over a globally selected pack.
-        if (labeled || bannerRow || AppPictures.read(this, a.pkg, banner = false) == null) {
+        if (labeled || bannerRow || uploadedIcon == null) {
             val drawable = homeApps.customIcon(a.pkg) ?: packed
             if (!homeApps.colourIcons()) drawable.colorFilter = GREYSCALE
             return tile(a.label.takeIf { labeled }, drawable, false, a.pkg) { launch(a) }
@@ -167,7 +168,7 @@ internal fun MainActivity.appTile(a: App, labeled: Boolean = true, window: Boole
         }
     }
     val logo = LOGOS[a.pkg]
-    val custom = (if (!labeled && !a.pkg.startsWith(HDMI) && !isBannerStyle(homeApps.iconStyle())) AppPictures.read(this, a.pkg, banner = false) else null)
+    val custom = uploadedIcon
         ?.apply { if (!homeApps.colourIcons()) colorFilter = GREYSCALE }
         ?: homeApps.customIcon(a.pkg)
     val name = a.label.takeIf { labeled }
@@ -320,7 +321,7 @@ internal fun MainActivity.glyph(icon: Drawable, targetSide: Int): Bitmap? {
     val wanted = targetSide.coerceIn(1, MAX_GLYPH_RENDER)
     val probe = glyphBitmap(icon, wanted) ?: return null
     val refined = glyphRefineSide(probe.width, wanted)
-    if (refined <= probe.width) return probe
+    if (refined <= wanted) return probe
     probe.recycle()
     return glyphBitmap(icon, refined)
 }
@@ -329,9 +330,15 @@ private fun MainActivity.glyphBitmap(icon: Drawable, size: Int): Bitmap? {
     val fg = (icon as? AdaptiveIconDrawable)?.foreground ?: return null
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     // Layers are 108dp with the symbol inside the middle 72dp; drawing at 1.5x crops to that.
-    fg.filterBitmap()
-    fg.setBounds(-size / 4, -size / 4, size * 5 / 4, size * 5 / 4)
-    fg.draw(Canvas(bmp))
+    val oldBounds = Rect()
+    fg.copyBounds(oldBounds)
+    try {
+        fg.filterBitmap()
+        fg.setBounds(-size / 4, -size / 4, size * 5 / 4, size * 5 / 4)
+        fg.draw(Canvas(bmp))
+    } finally {
+        fg.setBounds(oldBounds)
+    }
     val px = IntArray(size * size)
     bmp.getPixels(px, 0, size, 0, 0, size, size)
     var opaque = 0
@@ -373,7 +380,7 @@ private fun MainActivity.glyphBitmap(icon: Drawable, size: Int): Bitmap? {
 internal fun MainActivity.cachedGlyph(a: App, labeled: Boolean = false): Drawable? {
     val side = glyphRenderSide(homeApps.glyphBoxPx(labeled))
     val cached = GLYPHS[a.pkg]
-    val bmp = if (cached != null && cached.side == side) cached.bitmap else {
+    val bmp = if (cached != null && cached.side >= side) cached.bitmap else {
         val made = glyph(a.icon, side)
         GLYPHS[a.pkg] = CachedGlyph(side, made)
         made

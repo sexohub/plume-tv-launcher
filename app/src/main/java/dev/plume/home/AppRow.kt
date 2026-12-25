@@ -488,7 +488,7 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             }
             items == Items.ROW -> {
                 tileW = rowTileWidth()
-                scale = tileW.toFloat() / rowTileWidth(ROW_TILES)
+                scale = tileW.toFloat() / rowTileWidth(ROW_TILES).coerceAtLeast(1)
                 tileH = if (banner) tileW * 9 / 16 else (dp(76) * scale).toInt()
                 hPad = (dp(16) * scale).toInt()
                 vPad = (dp(if (banner) 8 else 20) * scale).toInt()

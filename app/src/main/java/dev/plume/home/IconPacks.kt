@@ -64,7 +64,7 @@ internal class IconPackIndex(private val packages: Set<String>) {
  * largest 4K row tile. Each icon targets its own display size, so a pack matching more apps does not lower them.
  */
 internal const val MAX_PACK_ICON_PIXELS = 768 * 432
-private const val MAX_PACK_BITMAP_SIDE = 768
+internal const val MAX_PACK_BITMAP_SIDE = 768
 private const val MAX_PACK_ICON_DP = 102f // largest mark box (~86 dp at gap 32) plus the strongest focus growth
 
 /**
@@ -150,7 +150,7 @@ internal object IconPacks {
             val state = scalable[component]
             if (state != null) {
                 val art = state.newDrawable(resources)?.filterBitmap() ?: return null
-                return art.takeIf { it.intrinsicWidth.toLong() * 10 >= it.intrinsicHeight.toLong() * 14 }
+                return art.takeIf { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 && it.intrinsicWidth.toLong() * 10 >= it.intrinsicHeight.toLong() * 14 }
             }
             val bitmap = icons[component] ?: return null
             return bitmap.takeIf { it.width.toLong() * 10 >= it.height.toLong() * 14 }
@@ -241,7 +241,7 @@ internal object IconPacks {
         val decoded = HashMap<Int, Bitmap?>()
         for ((id, art) in rasterById) {
             val bitmap = try {
-                raster(resources, id, iconPackTargetArea(art.width, art.height, metrics.density, metrics.widthPixels))
+                raster(resources, id, iconPackTargetArea(art.width, art.height, metrics.density, metrics.widthPixels), metrics.densityDpi)
             } catch (_: Exception) { null }
             decoded[id] = bitmap
             if (bitmap != null) toneById[id] = bitmapTone(bitmap)
@@ -258,7 +258,7 @@ internal object IconPacks {
     }
 
     /** Rasterizes one bitmap; non-bitmap drawable resources fall back to drawing at the target area. */
-    private fun raster(resources: Resources, id: Int, area: Int): Bitmap? {
+    private fun raster(resources: Resources, id: Int, area: Int, densityDpi: Int): Bitmap? {
         if (area <= 0) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
         BitmapFactory.decodeResource(resources, id, bounds)
@@ -279,7 +279,7 @@ internal object IconPacks {
                 val outW = maxOf(1, (w * scale).toInt())
                 val outH = maxOf(1, (h * scale).toInt())
                 val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-                out.setDensity(resources.displayMetrics.densityDpi)
+                out.setDensity(densityDpi)
                 Canvas(out).drawBitmap(decoded, null, RectF(0f, 0f, outW.toFloat(), outH.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
                 return out
             } finally { decoded.recycle() }
@@ -290,7 +290,7 @@ internal object IconPacks {
         val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: fallback
         val scale = minOf(sqrt(area.toDouble() / (w.toLong() * h)).toFloat(), MAX_PACK_BITMAP_SIDE.toFloat() / maxOf(w, h), 1f)
         val out = Bitmap.createBitmap(maxOf(1, (w * scale).toInt()), maxOf(1, (h * scale).toInt()), Bitmap.Config.ARGB_8888)
-        out.setDensity(resources.displayMetrics.densityDpi)
+        out.setDensity(densityDpi)
         drawable.setBounds(0, 0, out.width, out.height)
         drawable.draw(Canvas(out))
         return out
