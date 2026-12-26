@@ -40,12 +40,16 @@ internal class PhotoWallpaperSurface(private val view: SurfaceView, private val 
         val bitmap = photo ?: return
         val ok = try {
             val canvas = holder.lockHardwareCanvas()
-            try {
-                canvas.drawColor(ground())
-                canvas.drawBitmap(bitmap, null, Rect(0, 0, canvas.width, canvas.height), paint)
-                canvas.width == UHD_WIDTH && canvas.height == UHD_HEIGHT
-            } finally {
-                holder.unlockCanvasAndPost(canvas)
+            if (canvas == null) {
+                false
+            } else {
+                try {
+                    canvas.drawColor(ground())
+                    canvas.drawBitmap(bitmap, null, Rect(0, 0, canvas.width, canvas.height), paint)
+                    canvas.width == UHD_WIDTH && canvas.height == UHD_HEIGHT
+                } finally {
+                    holder.unlockCanvasAndPost(canvas)
+                }
             }
         } catch (_: RuntimeException) {
             false

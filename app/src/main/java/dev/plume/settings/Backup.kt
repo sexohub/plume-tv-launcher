@@ -50,12 +50,14 @@ internal fun MainActivity.transferSettings(load: Boolean) {
         }
         ui.post {
             transferringSettings = false
-            if (isDestroyed) return@post
+            if (isDestroyed || isFinishing) return@post
             result.onSuccess { path ->
-                if (load) {
-                    prefs.edit().remove("reopen_settings").remove("reopen_settings_at").remove("return_settings").remove("return_dream").apply()
+                if (load && !recreating) {
+                    recreating = true
+                    cancelPanelMotion(this)
+                    prefs.edit().remove("reopen_settings").remove("reopen_settings_at").remove("return_settings").remove("return_dream").commit()
                     recreate()
-                } else showPage(getString(R.string.save_settings), listOf(
+                } else if (!load) showPage(getString(R.string.save_settings), listOf(
                     page(getString(R.string.done), "") { showBackup() },
                 ), top = label(getString(R.string.settings_saved, path), 14f, look).apply { maxLines = 12; ellipsize = null }) {
                     showBackup()

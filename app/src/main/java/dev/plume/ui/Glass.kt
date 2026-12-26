@@ -662,8 +662,19 @@ internal class GlassLayer(context: Context) : View(context) {
     private var lensRadiusPx = 0f
     private var lensAlpha = 0f
     private var lensFocusAmt = 0f
+    private var lensSweepAmt = 0f
+    private var lensSweepDir = 1f
+    private var lensSweepProgress = 0f
     private val lensClip = Rect()
     private val lensHostAt = IntArray(2)
+    private val lensSweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, 0f, 1f, 0.28f,
+            intArrayOf(0, 0x1CD6F4FF, 0x5CFFFFFF, 0x20D6F4FF, 0),
+            floatArrayOf(0f, 0.22f, 0.48f, 0.72f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
     // Chromatic inner bevel highlight for Material Glass fallback (API 26–32) and panel polish.
     private val bevelCoolPaint = edgePaint(onePx * 1.25f, top = true).apply {
         shader = LinearGradient(0f, 0f, 1f, 1f, intArrayOf(0x66D6F4FF, 0x18FFFFFF, 0), floatArrayOf(0f, 0.35f, 0.65f), Shader.TileMode.CLAMP)
@@ -736,6 +747,9 @@ internal class GlassLayer(context: Context) : View(context) {
         alpha: Float,
         focusAmt: Float = alpha,
         target: View? = null,
+        sweepAmt: Float = 0f,
+        sweepDir: Float = 1f,
+        sweepProgress: Float = 0f,
     ) {
         lensHost = WeakReference(host)
         lensTarget = target?.let { WeakReference(it) }
@@ -746,6 +760,9 @@ internal class GlassLayer(context: Context) : View(context) {
         lensRadiusPx = radiusPx
         lensAlpha = alpha.coerceIn(0f, 1f)
         lensFocusAmt = focusAmt.coerceIn(0f, 1f)
+        lensSweepAmt = sweepAmt.coerceIn(0f, 1f)
+        lensSweepDir = if (sweepDir >= 0f) 1f else -1f
+        lensSweepProgress = sweepProgress.coerceIn(0f, 1f)
         postInvalidateOnAnimation()
     }
 
@@ -756,6 +773,8 @@ internal class GlassLayer(context: Context) : View(context) {
             lensTarget = null
             lensAlpha = 0f
             lensFocusAmt = 0f
+            lensSweepAmt = 0f
+            lensSweepProgress = 0f
             invalidate()
         }
     }
@@ -763,10 +782,12 @@ internal class GlassLayer(context: Context) : View(context) {
     /** Hides the traveling row lens while keeping [host] owned so unfocused row icons stay clean (no box pop). */
     fun clearRowLens(host: android.view.ViewGroup? = null) {
         if (host == null || lensHost?.get() === host) {
-            if (lensAlpha != 0f || lensFocusAmt != 0f || lensTarget != null) {
+            if (lensAlpha != 0f || lensFocusAmt != 0f || lensTarget != null || lensSweepAmt != 0f) {
                 lensTarget = null
                 lensAlpha = 0f
                 lensFocusAmt = 0f
+                lensSweepAmt = 0f
+                lensSweepProgress = 0f
                 postInvalidateOnAnimation()
             }
         }
@@ -779,6 +800,8 @@ internal class GlassLayer(context: Context) : View(context) {
             lensTarget = null
             lensAlpha = 0f
             lensFocusAmt = 0f
+            lensSweepAmt = 0f
+            lensSweepProgress = 0f
             postInvalidateOnAnimation()
         }
     }
@@ -979,6 +1002,7 @@ internal class GlassLayer(context: Context) : View(context) {
         litAmt: Float,
         withTint: Boolean = true,
         luminousLens: Boolean = false,
+        sweepAmt: Float = 0f,
     ): Boolean {
         if (Build.VERSION.SDK_INT < 33 || materialShaderFailed || width <= 0 || height <= 0 || rect.width() <= 1f || rect.height() <= 1f) return false
         val rs = (materialShader as? RuntimeShader) ?: try {
@@ -1024,14 +1048,15 @@ internal class GlassLayer(context: Context) : View(context) {
         rs.setFloatUniform("halfSize", rect.width() / 2f, rect.height() / 2f)
         rs.setFloatUniform("cornerRadius", minOf(rx, ry))
         rs.setFloatUniform("tint", tr, tg, tb, ta)
+        val sAmt = sweepAmt.coerceIn(0f, 1f)
         rs.setFloatUniform("bevelWidth", bevelDp * onePx)
         rs.setFloatUniform("extrusion", extrusionDp * onePx)
-        rs.setFloatUniform("strength", (28f + 12f * f) * onePx)
-        rs.setFloatUniform("aberration", (6f + 3f * f) * onePx)
+        rs.setFloatUniform("strength", (28f + 12f * f + 10f * sAmt) * onePx)
+        rs.setFloatUniform("aberration", (6f + 3f * f + 3.5f * sAmt) * onePx)
         rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
         rs.setFloatUniform("fresnelPower", 1.45f)
         rs.setFloatUniform("rimSharpness", 4.2f)
-        rs.setFloatUniform("rimStrength", 0.90f + 0.35f * f)
+        rs.setFloatUniform("rimStrength", 0.90f + 0.35f * f + 0.28f * sAmt)
         rs.setFloatUniform("rimFloor", 0.24f + 0.14f * f)
         materialPaint.shader = rs
         materialPaint.alpha = alpha
@@ -1065,7 +1090,7 @@ internal class GlassLayer(context: Context) : View(context) {
             c.clipRect(lensClip.left - ox.toFloat(), lensClip.top - oy.toFloat(), lensClip.right - ox.toFloat(), lensClip.bottom - oy.toFloat())
         }
 
-        val usedShader = drawMaterialShader(c, backdrop, crx, cry, a, lensFocusAmt, withTint = true, luminousLens = true)
+        val usedShader = drawMaterialShader(c, backdrop, crx, cry, a, lensFocusAmt, withTint = true, luminousLens = true, sweepAmt = lensSweepAmt)
         if (!usedShader) {
             val sh = sharpShader
             if (sh != null) {
@@ -1088,7 +1113,16 @@ internal class GlassLayer(context: Context) : View(context) {
             c.drawRoundRect(rect, crx, cry, lensTintPaint)
             light(c, crx, cry, a, lit = true, sheen = true, litAmt = lensFocusAmt)
         }
-        lensTarget?.get()?.let { glint(c, it, crx, cry, a) }
+        if (lensSweepAmt > 0.01f) {
+            val band = rect.width() * 0.58f
+            val p = if (lensSweepDir >= 0f) lensSweepProgress else 1f - lensSweepProgress
+            unit.setScale(band, rect.height())
+            unit.postTranslate(rect.left - band + p * (rect.width() + band), rect.top)
+            lensSweepPaint.shader.setLocalMatrix(unit)
+            lensSweepPaint.alpha = (0x88 * lensSweepAmt * a / 255f).toInt().coerceIn(0, 255)
+            c.drawRoundRect(rect, crx, cry, lensSweepPaint)
+        }
+        lensTarget?.get()?.let { glint(c, it, crx, cry, a, dirRight = lensSweepDir >= 0f) }
         c.restore()
     }
 
@@ -1129,12 +1163,13 @@ internal class GlassLayer(context: Context) : View(context) {
      * The glint on the focused tile [v]: a new tile starts it, from the side focus came from. Only the top third of the
      * tile is drawn, so it runs along the top rim and its corners. Off with the system's animations off.
      */
-    private fun glint(c: Canvas, v: View, rx: Float, ry: Float, alpha: Int) {
+    private fun glint(c: Canvas, v: View, rx: Float, ry: Float, alpha: Int, dirRight: Boolean? = null) {
         val now = SystemClock.uptimeMillis()
         if (glintTile?.get() !== v) {
             glintTile = WeakReference(v)
             glintSince = now
-            if (!glintX.isNaN()) glintRight = rect.centerX() >= glintX
+            if (dirRight != null) glintRight = dirRight
+            else if (!glintX.isNaN()) glintRight = rect.centerX() >= glintX
             glintX = rect.centerX()
             until = maxOf(until, now + GLINT_WAIT + GLINT_MS)
         }

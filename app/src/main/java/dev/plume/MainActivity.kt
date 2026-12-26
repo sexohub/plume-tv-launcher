@@ -275,7 +275,7 @@ class MainActivity : Activity() {
         }
 
         override fun onLost(n: Network) {
-            ui.post { showNet(null) }
+            ui.post { if (!isDestroyed) showNet(null) }
         }
     }
 
@@ -526,7 +526,11 @@ class MainActivity : Activity() {
         }
         hidden = false
         if (wantDark() != dark) {
-            recreate()
+            if (!recreating && !isFinishing && !isDestroyed) {
+                recreating = true
+                dev.plume.settings.cancelPanelMotion(this)
+                recreate()
+            }
             return
         }
         // Only rebuild what changed, so focus stays where it was when returning from an app.
@@ -562,7 +566,13 @@ class MainActivity : Activity() {
     /** Auto theme flips at sunrise and sunset (or 7:00 and 19:00) even while the home screen just sits there. */
     private val themeTick = object : Runnable {
         override fun run() {
-            if (wantDark() != dark && !wallpaperPickerOpen()) recreate() else ui.postDelayed(this, 60_000L)
+            if (wantDark() != dark && !wallpaperPickerOpen()) {
+                if (!recreating && !isFinishing && !isDestroyed) {
+                    recreating = true
+                    dev.plume.settings.cancelPanelMotion(this@MainActivity)
+                    recreate()
+                }
+            } else ui.postDelayed(this, 60_000L)
         }
     }
 
@@ -595,6 +605,7 @@ class MainActivity : Activity() {
             ui.removeCallbacks(wallpaperTick)
             if (homeApps.editing) homeApps.endEdit()
             homeTop.endTopEdit() // Home or an app opened in the middle of an edit: a lifted icon goes back
+            homeApps.host?.let { dev.plume.home.cancelPendingLaunch(it) }
         }
         super.onPause()
     }
@@ -621,6 +632,7 @@ class MainActivity : Activity() {
         unregisterReceiver(unlockReceiver)
         if (ready) {
             dev.plume.settings.cancelPanelMotion(this)
+            homeApps.host?.let { dev.plume.home.resetRowMotion(it) }
             videoWallpaper.clear()
             if (Bing.onChanged === bingChanged) Bing.onChanged = null
             // recreate() can keep the window, so a listener left on its observer holds this screen.

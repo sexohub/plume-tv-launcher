@@ -60,7 +60,8 @@ class HomeOverride : AccessibilityService() {
             (Build.VERSION.SDK_INT >= 30 && previewsEnabled()) || Remap.all(this).isNotEmpty() || Remap.learn != null ||
             CueOverlay.peeking)
         val flag = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
-        serviceInfo = serviceInfo.apply { flags = if (filter) flags or flag else flags and flag.inv() }
+        val info = serviceInfo ?: return
+        serviceInfo = info.apply { flags = if (filter) flags or flag else flags and flag.inv() }
     }
 
     /** Turned off, from Plume's switch or Android's Accessibility settings: the app mustn't turn it back on. */

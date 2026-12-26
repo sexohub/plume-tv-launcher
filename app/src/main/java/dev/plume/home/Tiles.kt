@@ -1,5 +1,6 @@
 package dev.plume.home
 
+import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,6 +42,7 @@ import dev.plume.theme.Items
 import dev.plume.ui.FROSTED
 import dev.plume.ui.MATERIAL
 import dev.plume.ui.MaterialMotion
+import dev.plume.ui.SpringConfig
 import dev.plume.ui.SpringState
 import dev.plume.ui.dp
 import dev.plume.ui.fittingLabel
@@ -595,6 +597,11 @@ internal fun resetRowMotion(parent: ViewGroup) {
     ROW_MOTION_DRIVERS[parent]?.reset()
 }
 
+/** Cancels any queued Connected Group launch (for example when Home is paused before the burst finishes). */
+internal fun cancelPendingLaunch(parent: ViewGroup) {
+    ROW_MOTION_DRIVERS[parent]?.cancelPendingLaunch()
+}
+
 /** Plays the Material Glass Connected Group burst (actor 1.12x + reactor neighbor shove/squish) before launching [after]. */
 internal fun MainActivity.launchWithConnectedGroup(parent: ViewGroup, tile: View, after: () -> Unit) {
     val driver = ROW_MOTION_DRIVERS.getOrPut(parent) { RowMotionDriver(this, parent) }
@@ -628,6 +635,9 @@ internal fun MainActivity.primeRowMotion(parent: ViewGroup, v: View) {
  * - On other Material Glass containers (Continue Watching cards, Cue, All Apps), drives smooth actor
  *   springs, corner morphing, and full-bump press release without double-stacked travel bridges.
  */
+private val SWEEP_WAKE_SPRING = SpringConfig(145f, 0.62f, 0.02f)
+private val SWEEP_SQUISH_SPRING = SpringConfig(145f, 0.62f, 0.001f)
+
 private class RowMotionDriver(private val activity: MainActivity, parent: ViewGroup) {
     private val parentRef = WeakReference(parent)
     private val rigs = WeakHashMap<View, TileSpringRig>()
@@ -645,6 +655,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
     private var lensFromH = 0f
     private var lensCurW = 0f
     private var lensCurH = 0f
+    private var lensSweepDir = 1f
     private val lensTravel = SpringState(1f, 0f)
     private val lensAlpha = SpringState(0f, 0f)
     private val lensCornerPx = SpringState(0f, 0f)
@@ -688,6 +699,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         lensPress.velocity = 0f
         lensLaunch.value = 0f
         lensLaunch.velocity = 0f
+        lensSweepDir = 1f
     }
 
     private fun isRowLensHost(parent: ViewGroup): Boolean =
@@ -741,7 +753,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     pendingLaunchAtMs = 0L
                     lensPressing = false
                     lensPendingRelease = false
-                    if (!activity.isDestroyed && !activity.isFinishing) launch.invoke()
+                    if (!activity.isDestroyed && !activity.isFinishing && activity.resumed) launch.invoke()
                 } else if (lensPendingRelease && lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD) {
                     lensPressing = false
                     lensPendingRelease = false
@@ -775,10 +787,22 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     }
                 }
 
+                val animOn = ValueAnimator.areAnimatorsEnabled()
                 val alphaTarget = if (active != null && lensInitialized) 1f else 0f
-                if (lensAlpha.step(alphaTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
-                // Elastic Actor spring with subtle overshoot so hops feel unmistakably fluid and tactile.
-                if (lensTravel.step(1f, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
+                if (animOn) {
+                    if (lensAlpha.step(alphaTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
+                    // Elastic Actor spring with subtle overshoot so hops feel unmistakably fluid and tactile.
+                    if (lensTravel.step(1f, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
+                } else {
+                    lensAlpha.value = alphaTarget
+                    lensAlpha.velocity = 0f
+                    lensFromCx = lensToCx
+                    lensFromCy = lensToCy
+                    lensFromW = lensW
+                    lensFromH = lensH
+                    lensTravel.value = 1f
+                    lensTravel.velocity = 0f
+                }
 
                 val tRaw = lensTravel.value
                 val tClamped = tRaw.coerceIn(0f, 1f)
@@ -788,38 +812,61 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 lensCurH = lensFromH + (lensH - lensFromH) * tClamped
                 val distX = abs(lensToCx - lensFromCx)
                 val distY = abs(lensToCy - lensFromCy)
-                val stretch = sin(tClamped * PI).toFloat()
                 val horizontal = distX >= distY
+                val stretch = if (animOn) sin(tClamped * PI).toFloat() else 0f
+                val overshoot = if (animOn) (tRaw - 1f).coerceIn(0f, 0.16f) else 0f
+                val sweepActive = animOn && horizontal && distX > 1f && stretch > 0.005f
+                val sweepAmt = if (sweepActive) {
+                    (stretch * (0.60f + 0.40f * minOf(distX / maxOf(lensW * 2f, 1f), 1f))).coerceIn(0f, 1f)
+                } else 0f
+
                 val pressAmt = lensPress.value.coerceAtLeast(0f)
                 val launchAmt = lensLaunch.value.coerceAtLeast(0f)
                 val pressScale = 1f + (MaterialMotion.PRESS_SCALE - 1f) * pressAmt + 0.08f * launchAmt
                 val pad = 4f * density
-                val drawW = (lensCurW + pad * 2f + if (horizontal) minOf(distX * 0.26f, 34f * density) * stretch else -minOf(distY * 0.06f, 7f * density) * stretch) * pressScale
-                val drawH = (lensCurH + pad * 2f + if (!horizontal) minOf(distY * 0.26f, 34f * density) * stretch else -minOf(distX * 0.06f, 7f * density) * stretch) * pressScale
+                val stretchW = if (horizontal) {
+                    minOf(distX * 0.28f, 42f * density) * stretch + lensCurW * 0.12f * overshoot
+                } else {
+                    -minOf(distY * 0.07f, 8f * density) * stretch
+                }
+                val stretchH = if (!horizontal) {
+                    minOf(distY * 0.28f, 42f * density) * stretch
+                } else {
+                    -minOf(distX * 0.07f, 8f * density) * stretch - lensCurH * 0.07f * overshoot
+                }
+                val drawW = (lensCurW + pad * 2f + stretchW) * pressScale
+                val drawH = (lensCurH + pad * 2f + stretchH) * pressScale
 
                 val activeMeta = active?.let { TILE_MOTION_META[it] }
                 val restR = maxOf(activeMeta?.restRadiusPx ?: (18f * density), 18f * density)
                 val heightDp = if (lensCurH > 0f) lensCurH / density else 96f
-                val morphAmt = maxOf(lensPress.value, lensLaunch.value).coerceIn(0f, 1f)
-                val cornerTarget = if (morphAmt > 0.06f) {
-                    val maxPill = minOf(drawW, drawH) * 0.45f
+                val pressMorph = maxOf(lensPress.value, lensLaunch.value).coerceIn(0f, 1f)
+                val maxPill = minOf(drawW, drawH) * 0.48f
+                val sweepTargetR = minOf(restR + 10f * density * sweepAmt, maxPill)
+                val cornerTarget = if (pressMorph > 0.06f) {
                     val baseTarget = maxOf(materialPressedCornerDp(heightDp) * density, 24f * density) + 4f * density * launchAmt
                     val pressedR = maxOf(restR, minOf(baseTarget, maxPill))
-                    restR + (pressedR - restR) * morphAmt
-                } else restR
-                if (lensCornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
+                    maxOf(sweepTargetR, restR + (pressedR - restR) * pressMorph)
+                } else sweepTargetR
+                if (animOn) {
+                    if (lensCornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
+                } else {
+                    lensCornerPx.value = restR
+                    lensCornerPx.velocity = 0f
+                }
 
                 val lensA = lensAlpha.value.coerceIn(0f, 1f)
                 val actorIdx = if (active != null) parent.indexOfChild(active) else -1
                 val hasLeft = actorIdx > 0
                 val hasRight = actorIdx >= 0 && actorIdx < parent.childCount - 1
                 val actorW = if (active != null && active.width > 0) active.width.toFloat() else 0f
+                val gapPx = activity.dp(activity.look.space.gridGap).toFloat()
                 // Split actor's growth across adjacent neighbors with extra Connected Group push during app launch.
                 val totalGrowthX = actorW * (0.16f * pressAmt + 0.14f * launchAmt)
                 val splitLeft = if (hasLeft) totalGrowthX * (if (hasRight) 0.62f else 1f) else 0f
                 val splitRight = if (hasRight) totalGrowthX * (if (hasLeft) 0.62f else 1f) else 0f
 
-                // Connected Group: actor swells cleanly while neighbors shove outward and squish on REACTOR_SPRING.
+                // Connected Group: lens sweeps with a gentle parting wake across siblings; press/launch swells and shoves harder.
                 for (i in 0 until parent.childCount) {
                     val child = parent.getChildAt(i) ?: continue
                     val meta = TILE_MOTION_META[child] ?: continue
@@ -831,52 +878,73 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     }
                     val cx = child.left + child.width * 0.5f
                     val cy = child.top + child.height * 0.5f
-                    val span = maxOf(child.width, child.height).toFloat().coerceAtLeast(1f)
-                    val d = abs(cx - lensCurCx) + abs(cy - lensCurCy)
-                    val prox = (1f - d / span).coerceIn(0f, 1f)
-
                     val childW = child.width.toFloat().coerceAtLeast(1f)
-                    val targetShove: Float
-                    val targetSquish: Float
-                    when {
-                        actorIdx < 0 || (pressAmt <= 0.001f && launchAmt <= 0.001f) -> {
-                            targetShove = 0f
-                            targetSquish = 1f
-                        }
-                        i == actorIdx - 1 -> {
-                            targetShove = -splitLeft
-                            targetSquish = (1f - (splitLeft * 0.55f) / childW).coerceIn(0.78f, 1f)
-                        }
-                        i == actorIdx + 1 -> {
-                            targetShove = splitRight
-                            targetSquish = (1f - (splitRight * 0.55f) / childW).coerceIn(0.78f, 1f)
-                        }
-                        i == actorIdx - 2 -> {
-                            targetShove = -splitLeft * 0.42f
-                            targetSquish = (1f - (splitLeft * 0.16f) / childW).coerceIn(0.90f, 1f)
-                        }
-                        i == actorIdx + 2 -> {
-                            targetShove = splitRight * 0.42f
-                            targetSquish = (1f - (splitRight * 0.16f) / childW).coerceIn(0.90f, 1f)
-                        }
-                        else -> {
-                            targetShove = 0f
-                            targetSquish = 1f
+                    val span = maxOf(child.width, child.height).toFloat().coerceAtLeast(1f)
+                    val dx = cx - lensCurCx
+                    val d = abs(dx) + abs(cy - lensCurCy)
+                    // Smoothstep proximity eliminates midpoint kinks so icons hand off focus in a soft wave.
+                    val u = (1f - d / (span * 1.15f)).coerceIn(0f, 1f)
+                    val prox = u * u * (3f - 2f * u)
+
+                    var targetShove = 0f
+                    var targetSquish = 1f
+                    val burstActive = actorIdx >= 0 && (pressAmt > 0.001f || launchAmt > 0.001f)
+                    if (sweepActive && sweepAmt > 0.005f) {
+                        val wakeRadius = maxOf(childW * 1.85f, span * 1.85f)
+                        val wakePos = abs(dx) / wakeRadius
+                        if (wakePos < 1f) {
+                            val wave = sin(wakePos * PI).toFloat()
+                            val sideSign = if (dx >= 0f) 1f else -1f
+                            val leadBias = if (sideSign * lensSweepDir > 0f) 1.15f else 0.80f
+                            val maxWakePx = minOf(childW * 0.09f, 9f * density, if (gapPx > 0f) gapPx * 0.48f else 0f)
+                            targetShove += sideSign * maxWakePx * wave * leadBias * sweepAmt
+                            targetSquish = (1f - 0.065f * wave * sweepAmt).coerceIn(0.90f, 1f)
                         }
                     }
-                    if (rig.shoveX.step(targetShove, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
-                    if (rig.squishX.step(targetSquish, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
+
+                    if (burstActive) {
+                        when (i) {
+                            actorIdx - 1 -> {
+                                targetShove = -splitLeft
+                                targetSquish = (1f - (splitLeft * 0.55f) / childW).coerceIn(0.78f, 1f)
+                            }
+                            actorIdx + 1 -> {
+                                targetShove = splitRight
+                                targetSquish = (1f - (splitRight * 0.55f) / childW).coerceIn(0.78f, 1f)
+                            }
+                            actorIdx - 2 -> {
+                                targetShove = -splitLeft * 0.42f
+                                targetSquish = (1f - (splitLeft * 0.16f) / childW).coerceIn(0.90f, 1f)
+                            }
+                            actorIdx + 2 -> {
+                                targetShove = splitRight * 0.42f
+                                targetSquish = (1f - (splitRight * 0.16f) / childW).coerceIn(0.90f, 1f)
+                            }
+                        }
+                    }
+
+                    if (animOn) {
+                        val shoveCfg = if (burstActive) MaterialMotion.REACTOR_SPRING else SWEEP_WAKE_SPRING
+                        val squishCfg = if (burstActive) MaterialMotion.REACTOR_SPRING else SWEEP_SQUISH_SPRING
+                        if (rig.shoveX.step(targetShove, shoveCfg, dt)) anyMoving = true
+                        if (rig.squishX.step(targetSquish, squishCfg, dt)) anyMoving = true
+                    } else {
+                        rig.shoveX.value = 0f
+                        rig.shoveX.velocity = 0f
+                        rig.squishX.value = 1f
+                        rig.squishX.velocity = 0f
+                    }
 
                     val iconScale = 1f + (0.07f * prox + 0.07f * prox * pressAmt + 0.09f * prox * launchAmt) * lensA
                     child.translationX = rig.shoveX.value
                     child.scaleX = iconScale * rig.squishX.value
                     child.scaleY = iconScale
-                    val dimAmt = (0.28f + 0.22f * launchAmt).coerceAtMost(0.50f)
+                    val dimAmt = (0.26f + 0.22f * launchAmt).coerceAtMost(0.48f)
                     child.alpha = 1f - dimAmt * lensA * (1f - prox)
                 }
 
                 if (lensA > 0.01f && drawW > 1f && drawH > 1f) {
-                    activity.glass.setRowLens(parent, lensCurCx, lensCurCy, drawW, drawH, lensCornerPx.value, lensA, lensA, active)
+                    activity.glass.setRowLens(parent, lensCurCx, lensCurCy, drawW, drawH, lensCornerPx.value, lensA, lensA, active, sweepAmt, lensSweepDir, tClamped)
                 } else {
                     activity.glass.clearRowLens(parent)
                     if (active == null) lensInitialized = false
@@ -949,7 +1017,9 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         if (rowLens && v.width > 0 && v.height > 0) {
             val g = currentTargetGeometry(v)
             if (lensInitialized && (lensAlpha.value > 0.05f || activity.glass.hasRowLens(parent))) {
-                // Re-anchor smoothly from the lens's live geometry so rapid hops stay fluid.
+                // Re-anchor smoothly from the lens's live geometry and carry forward same-direction momentum.
+                val curVx = (lensToCx - lensFromCx) * lensTravel.velocity
+                val newDx = g[0] - lensCurCx
                 lensFromCx = lensCurCx
                 lensFromCy = lensCurCy
                 lensFromW = if (lensCurW > 0f) lensCurW else lensW
@@ -958,8 +1028,11 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 lensToCy = g[1]
                 lensW = g[2]
                 lensH = g[3]
+                if (abs(newDx) > 0.5f) lensSweepDir = if (newDx > 0f) 1f else -1f
                 lensTravel.value = 0f
-                lensTravel.velocity = 0f
+                lensTravel.velocity = if (abs(newDx) > 1f && curVx * newDx > 0f) {
+                    (curVx / newDx).coerceIn(0f, 3.2f)
+                } else 0f
             } else {
                 lensInitialized = true
                 lensFromCx = g[0]
@@ -974,6 +1047,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 lensCurH = g[3]
                 lensW = g[2]
                 lensH = g[3]
+                lensSweepDir = 1f
                 lensTravel.value = 1f
                 lensTravel.velocity = 0f
                 val d = parent.resources.displayMetrics.density
@@ -1008,12 +1082,22 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
         schedule()
     }
 
+    fun cancelPendingLaunch() {
+        if (pendingLaunch == null && !lensPressing && !lensPendingRelease) return
+        pendingLaunch = null
+        pendingLaunchAtMs = 0L
+        lensPressing = false
+        lensPendingRelease = false
+        schedule()
+    }
+
     fun launchWithBurst(v: View, after: () -> Unit) {
         val parent = parentRef.get() ?: run { after(); return }
         if (!isRowLensHost(parent)) {
             after()
             return
         }
+        if (pendingLaunch != null) return
         if (activeRef?.get() !== v) activateTarget(v, rowLens = true)
         pendingLaunch = after
         pendingLaunchAtMs = SystemClock.uptimeMillis()

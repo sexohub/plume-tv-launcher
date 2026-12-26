@@ -339,7 +339,11 @@ internal fun MainActivity.loadWallpaper(decodedUpload: Bitmap? = null) {
             wpFrames = listOfNotNull(thumb)
             // The glass is tinted with the wallpaper's mean colour; kept, so the next start has it before the picture.
             thumb?.let { t -> prefs.edit().putInt("glass_hue", meanColour(IntArray(t.width * t.height).also { t.getPixels(it, 0, t.width, 0, 0, t.width, t.height) })).apply() }
-            if (wantDark() != dark && !wallpaperPickerOpen()) return@post recreate()
+            if (wantDark() != dark && !wallpaperPickerOpen()) return@post if (!recreating && !isFinishing && !isDestroyed) {
+                recreating = true
+                dev.plume.settings.cancelPanelMotion(this)
+                recreate()
+            } else Unit
             fitInk()
             val uhd = shown?.takeIf { allowUhd && it.width == UHD_WIDTH && it.height == UHD_HEIGHT }
             val oldSurfacePhoto = photoWallpaper.photo
