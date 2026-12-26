@@ -679,7 +679,7 @@ internal class GlassLayer(context: Context) : View(context) {
                                         tile.imageShader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                                         tile.bakedArea.set(area)
                                         tile.readyAt = SystemClock.uptimeMillis()
-                                        if (android.animation.ValueAnimator.areAnimatorsEnabled()) until = maxOf(until, tile.readyAt + CLEAR_FADE_MS)
+                                        if (forceAnimations || android.animation.ValueAnimator.areAnimatorsEnabled()) until = maxOf(until, tile.readyAt + CLEAR_FADE_MS)
                                     } else {
                                         image.recycle()
                                     }
@@ -715,6 +715,7 @@ internal class GlassLayer(context: Context) : View(context) {
             if (field != v) invalidate()
             field = v
         }
+    var forceAnimations = false // Allows Plume's own glint/fades when system animations are turned off
     var materialTint = 0 // ARGB tint blended into the Material Glass shader
     var rowMaterialTint = 0 // Band-sampled ARGB tint for main apps row frames (0 falls back to materialTint)
         set(v) {
@@ -1019,7 +1020,7 @@ internal class GlassLayer(context: Context) : View(context) {
                 val stale = t.image?.takeIf { t.bakedArea != t.area }
                 val image = t.image?.takeIf { t.bakedArea == t.area } ?: stale
                 val imageAlpha = if (image == null) 0 else if (stale != null) drawAlpha else clearImageAlpha(SystemClock.uptimeMillis() - t.readyAt, drawAlpha,
-                    android.animation.ValueAnimator.areAnimatorsEnabled())
+                    forceAnimations || android.animation.ValueAnimator.areAnimatorsEnabled())
                 if (imageAlpha == drawAlpha) t.prevShader = null // faded in: the old image can go
                 val prev = t.prevShader
                 if (imageAlpha < drawAlpha && prev != null) {
@@ -1294,7 +1295,7 @@ internal class GlassLayer(context: Context) : View(context) {
             glintX = rect.centerX()
             until = maxOf(until, now + GLINT_WAIT + GLINT_MS)
         }
-        if (!material && !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        if (!material && !forceAnimations && !android.animation.ValueAnimator.areAnimatorsEnabled()) return
         val t = glintAt(now - glintSince) ?: return
         val band = rect.width() * 0.35f
         unit.setScale(band, 1f)

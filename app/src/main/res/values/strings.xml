@@ -66,6 +66,7 @@
     <string name="edit_apps_row">Rearrange apps</string>
     <string name="theme">Theme</string>
     <string name="app_animations">Open from tile</string>
+    <string name="force_animations">Always animate</string>
     <string name="glass">Glass</string>
     <string name="glass_material">Material Glass</string>
     <string name="glass_frosted">Frosted</string>
@@ -408,6 +409,7 @@
     <string name="help_theme">Auto is light from sunrise to sunset and dark at night.</string>
     <string name="help_glass">Off: solid tiles. Material Glass: refracting beveled glass. Frosted: the wallpaper blurred behind the tiles. Clear: the wallpaper sharp behind them.</string>
     <string name="help_app_animations">The app grows out of its tile when it opens.</string>
+    <string name="help_force_animations">Runs Plume\'s own animations even when system animations are turned off. Doesn\'t change Android settings.</string>
     <string name="help_wallpaper">Press OK to choose a wallpaper.</string>
     <string name="help_wp_tile">Press OK to try it. Press any button to come back.</string>
     <string name="my_uploads">My uploads</string>

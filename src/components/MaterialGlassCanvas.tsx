@@ -20,7 +20,7 @@ const VERT_SRC = `
 // Faithful GLSL port of MATERIAL_GLASS_AGSL from Plume Launcher's Glass.kt,
 // extended with polynomial smooth-union (smin) for liquid travel merging between shapes.
 const FRAG_SRC = `
-  precision highp float;
+  precision __FRAG_FLOAT_PRECISION__ float;
 
   varying vec2 vUv;
 
@@ -284,6 +284,116 @@ export interface GlassCanvasController {
   renderFrame: (shapes: GlassShapeRect[], merge?: LiquidMergeState | null) => void;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Shared wallpaper cache (decoded & blurred once per URL across all cards)   */
+/* -------------------------------------------------------------------------- */
+interface LoadedWallpaper {
+  img: HTMLImageElement;
+  blurCanvas: HTMLCanvasElement;
+}
+
+const wallpaperCache = new Map<string, Promise<LoadedWallpaper>>();
+
+function makeBlurredCanvas(img: HTMLImageElement, blurAmount = 18): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 480;
+  c.height = 270;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    if ('filter' in ctx) {
+      ctx.filter = `blur(${blurAmount}px) saturate(1.22)`;
+    }
+    ctx.drawImage(img, -20, -20, c.width + 40, c.height + 40);
+  }
+  return c;
+}
+
+function loadWallpaper(src: string): Promise<LoadedWallpaper> {
+  const cached = wallpaperCache.get(src);
+  if (cached) return cached;
+  const promise = new Promise<LoadedWallpaper>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => resolve({ img, blurCanvas: makeBlurredCanvas(img, 18) });
+    img.onerror = (err) => {
+      wallpaperCache.delete(src);
+      reject(err);
+    };
+    img.src = src;
+  });
+  wallpaperCache.set(src, promise);
+  return promise;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Global WebGL context pool (prevents exceeding mobile browser limits)       */
+/* -------------------------------------------------------------------------- */
+interface PoolEntry {
+  id: number;
+  visible: boolean;
+  lastUsed: number;
+  evict: () => void;
+}
+
+let nextEntryId = 1;
+const activePool = new Map<number, PoolEntry>();
+
+function isMobileLikeViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(pointer: coarse)').matches ||
+    Math.min(window.innerWidth, window.innerHeight) < 768
+  );
+}
+
+function maxActiveContexts(): number {
+  // Mobile browsers (Chrome Android, Safari iOS) evict active WebGL contexts at ~8.
+  // Keeping the cap well below that avoids sad-face / blank white lost-context canvases.
+  return isMobileLikeViewport() ? 4 : 8;
+}
+
+function acquirePoolSlot(id: number, visible: boolean, evict: () => void): void {
+  const existing = activePool.get(id);
+  if (existing) {
+    existing.visible = visible;
+    existing.lastUsed = performance.now();
+    existing.evict = evict;
+    return;
+  }
+
+  const limit = maxActiveContexts();
+  while (activePool.size >= limit) {
+    let victim: PoolEntry | null = null;
+    for (const entry of activePool.values()) {
+      if (!victim) {
+        victim = entry;
+      } else if (victim.visible && !entry.visible) {
+        victim = entry;
+      } else if (victim.visible === entry.visible && entry.lastUsed < victim.lastUsed) {
+        victim = entry;
+      }
+    }
+    if (!victim) break;
+    activePool.delete(victim.id);
+    victim.evict();
+  }
+
+  activePool.set(id, { id, visible, lastUsed: performance.now(), evict });
+}
+
+function releasePoolSlot(id: number): void {
+  activePool.delete(id);
+}
+
+function updatePoolVisibility(id: number, visible: boolean): void {
+  const entry = activePool.get(id);
+  if (entry) {
+    entry.visible = visible;
+    if (visible) entry.lastUsed = performance.now();
+  }
+}
+
 function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const s = gl.createShader(type);
   if (!s) return null;
@@ -296,16 +406,67 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return s;
 }
 
-function makeBlurredCanvas(img: HTMLImageElement, blurAmount = 18): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 480;
-  c.height = 270;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    ctx.filter = `blur(${blurAmount}px) saturate(1.22)`;
-    ctx.drawImage(img, -20, -20, c.width + 40, c.height + 40);
+function applyCssFallbackShapes(
+  layer: HTMLDivElement | null,
+  containerW: number,
+  shapes: GlassShapeRect[],
+  glassStyle: GlassStyleId,
+  theme: ThemeMode,
+  meanHex: string,
+): void {
+  if (!layer) return;
+  const count = Math.min(shapes.length, 10);
+  while (layer.children.length > count) {
+    layer.lastElementChild?.remove();
   }
-  return c;
+  while (layer.children.length < count) {
+    const el = document.createElement('div');
+    el.style.position = 'absolute';
+    el.style.pointerEvents = 'none';
+    el.style.boxSizing = 'border-box';
+    layer.appendChild(el);
+  }
+
+  const [tr, tg, tb] = glassTintRgb(meanHex, theme === 'dark');
+  const r255 = Math.round(tr * 255);
+  const g255 = Math.round(tg * 255);
+  const b255 = Math.round(tb * 255);
+  const onePx = containerW > 0 ? containerW / 960 : 1;
+
+  for (let i = 0; i < count; i++) {
+    const s = shapes[i];
+    const el = layer.children[i] as HTMLDivElement;
+    const focus = s.focusAmt !== undefined ? s.focusAmt : s.focused ? 1 : 0;
+    const alpha = s.alpha ?? 1;
+    const baseBg =
+      glassStyle === 'off'
+        ? theme === 'dark'
+          ? `rgba(18, 20, 24, ${0.88 + 0.08 * focus})`
+          : `rgba(232, 236, 240, ${0.9 + 0.08 * focus})`
+        : glassStyle === 'clear'
+          ? `rgba(${r255}, ${g255}, ${b255}, ${(0.08 + 0.08 * focus).toFixed(3)})`
+          : glassStyle === 'frosted'
+            ? `rgba(${r255}, ${g255}, ${b255}, ${(0.34 + 0.14 * focus).toFixed(3)})`
+            : `rgba(${r255}, ${g255}, ${b255}, ${(0.22 + 0.14 * focus).toFixed(3)})`;
+
+    const blur =
+      glassStyle === 'off' ? 'none' : glassStyle === 'clear' ? 'blur(2px)' : glassStyle === 'frosted' ? 'blur(14px)' : 'blur(10px) saturate(1.25)';
+
+    el.style.left = `${(s.x * 100).toFixed(2)}%`;
+    el.style.top = `${(s.y * 100).toFixed(2)}%`;
+    el.style.width = `${(s.w * 100).toFixed(2)}%`;
+    el.style.height = `${(s.h * 100).toFixed(2)}%`;
+    el.style.borderRadius = `${Math.max(4, s.radius * onePx).toFixed(1)}px`;
+    el.style.background = baseBg;
+    el.style.backdropFilter = blur;
+    (el.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter = blur;
+    el.style.border = `1px solid rgba(255, 255, 255, ${(0.18 + 0.28 * focus).toFixed(2)})`;
+    el.style.boxShadow =
+      focus > 0.25
+        ? 'inset 0 1px 0 rgba(255,255,255,0.42), 0 10px 24px rgba(0,0,0,0.32)'
+        : 'inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 14px rgba(0,0,0,0.22)';
+    el.style.opacity = alpha.toFixed(3);
+  }
 }
 
 interface MaterialGlassCanvasProps {
@@ -331,8 +492,19 @@ export function MaterialGlassCanvas({
   controllerRef,
   className = '',
 }: MaterialGlassCanvasProps) {
+  const entryIdRef = useRef<number>(0);
+  if (entryIdRef.current === 0) entryIdRef.current = nextEntryId++;
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [webglFailed, setWebglFailed] = useState(false);
+  const fallbackLayerRef = useRef<HTMLDivElement | null>(null);
+
+  const [inView, setInView] = useState(false);
+  const [webglEnabled, setWebglEnabled] = useState(false);
+  const [webglPainted, setWebglPainted] = useState(false);
+  const [webglBlocked, setWebglBlocked] = useState(false);
+  const [restoreTick, setRestoreTick] = useState(0);
+
   const lastFrameRef = useRef<{ shapes: GlassShapeRect[]; merge: LiquidMergeState | null }>({
     shapes,
     merge,
@@ -351,15 +523,29 @@ export function MaterialGlassCanvas({
   const propsRef = useRef({ glassStyle, theme, meanHex, optical });
   propsRef.current = { glassStyle, theme, meanHex, optical };
 
+  const paintedRef = useRef(false);
   const drawRef = useRef<(s: GlassShapeRect[], m: LiquidMergeState | null) => void>(() => {});
 
   drawRef.current = (frameShapes, frameMerge) => {
     lastFrameRef.current = { shapes: frameShapes, merge: frameMerge };
+    const { glassStyle: gs, theme: th, meanHex: mh, optical: opt } = propsRef.current;
+
     const canvas = canvasRef.current;
     const st = stateRef.current;
-    if (!canvas || !st || st.imgW === 0) return;
+    if (!canvas || !st || st.imgW === 0) {
+      applyCssFallbackShapes(
+        fallbackLayerRef.current,
+        containerRef.current?.clientWidth ?? 0,
+        frameShapes,
+        gs,
+        th,
+        mh,
+      );
+      return;
+    }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dprLimit = isMobileLikeViewport() ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, dprLimit);
     const cssW = canvas.clientWidth;
     const cssH = canvas.clientHeight;
     if (cssW <= 0 || cssH <= 0) return;
@@ -371,8 +557,12 @@ export function MaterialGlassCanvas({
       canvas.height = targetH;
     }
 
-    const { glassStyle: gs, theme: th, meanHex: mh, optical: opt } = propsRef.current;
     const { gl, prog, locs } = st;
+    if (gl.isContextLost()) {
+      applyCssFallbackShapes(fallbackLayerRef.current, cssW, frameShapes, gs, th, mh);
+      return;
+    }
+
     gl.viewport(0, 0, targetW, targetH);
     gl.useProgram(prog);
 
@@ -449,6 +639,11 @@ export function MaterialGlassCanvas({
     gl.uniform1i(locs.uBlurTex, 1);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    if (!paintedRef.current) {
+      paintedRef.current = true;
+      setWebglPainted(true);
+    }
   };
 
   useEffect(() => {
@@ -461,32 +656,146 @@ export function MaterialGlassCanvas({
     };
   }, [controllerRef]);
 
-  // Init WebGL once
+  // Observe viewport visibility so offscreen cards release their WebGL context on mobile
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        setInView(visible);
+        updatePoolVisibility(entryIdRef.current, visible);
+      },
+      { rootMargin: '80px 0px', threshold: 0.01 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // Coordinate active WebGL slot with global LRU pool
+  useEffect(() => {
+    const id = entryIdRef.current;
+    if (webglBlocked) {
+      releasePoolSlot(id);
+      setWebglEnabled(false);
+      return;
+    }
+
+    if (inView) {
+      acquirePoolSlot(id, true, () => {
+        paintedRef.current = false;
+        setWebglPainted(false);
+        setWebglEnabled(false);
+      });
+      setWebglEnabled(true);
+    } else if (isMobileLikeViewport()) {
+      releasePoolSlot(id);
+      paintedRef.current = false;
+      setWebglPainted(false);
+      setWebglEnabled(false);
+    }
+  }, [inView, webglBlocked, restoreTick]);
+
+  // Ensure pool slot is freed on unmount
+  useEffect(() => {
+    const id = entryIdRef.current;
+    return () => {
+      releasePoolSlot(id);
+    };
+  }, []);
+
+  // Init WebGL only while this card holds an active pool slot
+  useEffect(() => {
+    if (!webglEnabled || webglBlocked) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const gl = canvas.getContext('webgl', { alpha: false, antialias: true, preserveDrawingBuffer: false });
+
+    let disposed = false;
+
+    const gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'default',
+    });
     if (!gl) {
-      setWebglFailed(true);
+      setWebglBlocked(true);
       return;
     }
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (disposed) return;
+      stateRef.current = null;
+      paintedRef.current = false;
+      setWebglPainted(false);
+      setWebglEnabled(false);
+      releasePoolSlot(entryIdRef.current);
+      applyCssFallbackShapes(
+        fallbackLayerRef.current,
+        containerRef.current?.clientWidth ?? 0,
+        lastFrameRef.current.shapes,
+        propsRef.current.glassStyle,
+        propsRef.current.theme,
+        propsRef.current.meanHex,
+      );
+    };
+
+    const onContextRestored = () => {
+      if (disposed) return;
+      setRestoreTick((t) => t + 1);
+    };
+
+    canvas.addEventListener('webglcontextlost', onContextLost, false);
+    canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+
+    const highPrec = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+    const fragPrecision = highPrec && highPrec.precision > 0 ? 'highp' : 'mediump';
+    const fragSource = FRAG_SRC.replace('__FRAG_FLOAT_PRECISION__', fragPrecision);
+
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSource);
     if (!vs || !fs) {
-      setWebglFailed(true);
-      return;
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      setWebglBlocked(true);
+      return () => {
+        disposed = true;
+        canvas.removeEventListener('webglcontextlost', onContextLost);
+        canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      };
     }
+
     const prog = gl.createProgram();
     if (!prog) {
-      setWebglFailed(true);
-      return;
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      setWebglBlocked(true);
+      return () => {
+        disposed = true;
+        canvas.removeEventListener('webglcontextlost', onContextLost);
+        canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      };
     }
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      setWebglFailed(true);
-      return;
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      setWebglBlocked(true);
+      return () => {
+        disposed = true;
+        canvas.removeEventListener('webglcontextlost', onContextLost);
+        canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      };
     }
 
     const buf = gl.createBuffer();
@@ -546,66 +855,94 @@ export function MaterialGlassCanvas({
     ro.observe(canvas);
 
     return () => {
+      disposed = true;
       ro.disconnect();
-      gl.deleteTexture(tex);
-      gl.deleteTexture(blurTex);
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(prog);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      if (!gl.isContextLost()) {
+        gl.deleteTexture(tex);
+        gl.deleteTexture(blurTex);
+        gl.deleteBuffer(buf);
+        gl.deleteProgram(prog);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        // Immediately return the WebGL context slot to mobile browsers.
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
       stateRef.current = null;
+      paintedRef.current = false;
     };
-  }, []);
+  }, [webglEnabled, webglBlocked, restoreTick]);
 
-  // Load wallpaper texture when source changes
+  // Upload shared cached wallpaper texture whenever WebGL activates or source changes
   useEffect(() => {
+    if (!webglEnabled || webglBlocked) return;
     const st = stateRef.current;
-    if (!st || webglFailed) return;
+    if (!st || st.gl.isContextLost()) return;
     let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.referrerPolicy = 'no-referrer';
-    img.onload = () => {
-      if (cancelled || !stateRef.current) return;
-      const { gl, tex, blurTex } = stateRef.current;
-      stateRef.current.imgW = img.naturalWidth;
-      stateRef.current.imgH = img.naturalHeight;
+    loadWallpaper(wallpaperSrc)
+      .then(({ img, blurCanvas }) => {
+        if (cancelled || !stateRef.current || stateRef.current.gl.isContextLost()) return;
+        const { gl, tex, blurTex } = stateRef.current;
+        stateRef.current.imgW = img.naturalWidth;
+        stateRef.current.imgH = img.naturalHeight;
 
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
 
-      const blurCanvas = makeBlurredCanvas(img, 18);
-      gl.bindTexture(gl.TEXTURE_2D, blurTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, blurCanvas);
+        gl.bindTexture(gl.TEXTURE_2D, blurTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, blurCanvas);
 
-      drawRef.current(lastFrameRef.current.shapes, lastFrameRef.current.merge);
-    };
-    img.onerror = () => {
-      if (!cancelled) setWebglFailed(true);
-    };
-    img.src = wallpaperSrc;
+        drawRef.current(lastFrameRef.current.shapes, lastFrameRef.current.merge);
+      })
+      .catch(() => {
+        if (!cancelled) setWebglBlocked(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [wallpaperSrc, webglFailed]);
+  }, [wallpaperSrc, webglEnabled, webglBlocked, restoreTick]);
 
-  // Re-render on prop changes (only when not driven externally at 60 fps, still updates immediately on theme/style/optical tweaks)
+  // Re-render on prop changes (and update CSS fallback whenever WebGL isn't painted yet)
   useEffect(() => {
     if (controllerRef) {
       drawRef.current(lastFrameRef.current.shapes, lastFrameRef.current.merge);
     } else {
       drawRef.current(shapes, merge);
     }
-  }, [glassStyle, theme, shapes, merge, optical, meanHex, controllerRef]);
+  }, [glassStyle, theme, shapes, merge, optical, meanHex, controllerRef, webglEnabled, webglPainted]);
 
-  if (webglFailed) {
-    return (
+  const showFallback = !webglEnabled || !webglPainted || webglBlocked;
+  const scrimBg =
+    theme === 'dark'
+      ? 'linear-gradient(to bottom, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0) 34%, rgba(0,0,0,0) 56%, rgba(0,0,0,0.32) 100%)'
+      : 'linear-gradient(to bottom, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0) 34%, rgba(0,0,0,0) 56%, rgba(0,0,0,0.05) 100%)';
+
+  return (
+    <div
+      ref={containerRef}
+      className={`overflow-hidden bg-[#11151B] ${className}`}
+      style={{
+        backgroundImage: `url(${wallpaperSrc})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }}
+      aria-hidden="true"
+    >
+      {webglEnabled && !webglBlocked && (
+        <canvas
+          ref={canvasRef}
+          className={`block h-full w-full transition-opacity duration-200 ${
+            webglPainted ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      )}
       <div
-        className={`relative overflow-hidden bg-[#11151B] ${className}`}
-        style={{ backgroundImage: `url(${wallpaperSrc})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
-      />
-    );
-  }
-
-  return <canvas ref={canvasRef} className={`block h-full w-full ${className}`} aria-hidden="true" />;
+        className={`pointer-events-none absolute inset-0 ${showFallback ? 'opacity-100' : 'opacity-0'}`}
+        style={{ background: scrimBg }}
+      >
+        <div ref={fallbackLayerRef} className="absolute inset-0" />
+      </div>
+    </div>
+  );
 }

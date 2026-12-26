@@ -1,6 +1,5 @@
 package dev.plume.home
 
-import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -797,7 +796,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     }
                 }
 
-                val animOn = ValueAnimator.areAnimatorsEnabled()
+                val animOn = activity.homeApps.animationsAllowed()
                 val alphaTarget = if (active != null && lensInitialized) 1f else 0f
                 if (animOn) {
                     if (lensAlpha.step(alphaTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true

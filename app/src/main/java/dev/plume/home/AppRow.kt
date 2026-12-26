@@ -17,6 +17,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
@@ -49,6 +50,7 @@ import dev.plume.remote.Remap
 import dev.plume.ui.fittingLabel
 import dev.plume.ui.FittingLabel
 import dev.plume.ui.MATERIAL
+import dev.plume.ui.SnapScrollView
 import dev.plume.ui.ancestor
 import dev.plume.ui.dp
 import dev.plume.wallpaper.glassActive
@@ -169,6 +171,30 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
         private set
     internal var moveOnce = false // moving one app from the hold menu: OK places it and editing ends
     private var rowBase = -1 // the base tile width the row was built at
+    private var labelRef: WeakReference<View>? = null
+    private var labelAnimRunning = false
+    private var labelStartNs = 0L
+    private var labelDurationMs = 160L
+    private var labelFromX = 0f
+    private var labelToX = 0f
+    private var labelFromA = 0f
+    private var labelToA = 0f
+    private val labelTick = object : Runnable {
+        override fun run() {
+            labelAnimRunning = false
+            val label = labelRef?.get() ?: return
+            if (!label.isAttachedToWindow) return
+            val durNs = (labelDurationMs.coerceAtLeast(1L) * 1_000_000f)
+            val t = ((SystemClock.elapsedRealtimeNanos() - labelStartNs) / durNs).coerceIn(0f, 1f)
+            val e = DECELERATE.getInterpolation(t)
+            label.translationX = labelFromX + (labelToX - labelFromX) * e
+            label.alpha = labelFromA + (labelToA - labelFromA) * e
+            if (t < 1f) {
+                labelAnimRunning = true
+                label.postOnAnimation(this)
+            }
+        }
+    }
 
     init {
         if (host != null) scroll?.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -315,6 +341,7 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
                 requestLayout()
             }
             val lastTag = lastApp?.tag as? String // the rebuilt row remembers the same app, even when focus is elsewhere
+            stopLabelAnim()
             resetRowMotion(appRow)
             appRow.removeAllViews()
             (appRow as? GridLayout)?.columnCount = columns // after removeAllViews: GridLayout rejects a count below its children's
@@ -561,39 +588,51 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
                 // after focus moved on is skipped, or it would show this old name while a newer tile is selected.
                 val place = {
                     val targetX = v.left + v.width / 2f - label.width / 2f
-                    val shouldSlide = label.alpha > 0.05f && ValueAnimator.areAnimatorsEnabled() && abs(targetX - label.translationX) > 1f
+                    val animate = animationsAllowed()
+                    val shouldSlide = animate && label.alpha > 0.05f && abs(targetX - label.translationX) > 1f
+                    stopLabelAnim()
                     label.animate().cancel()
                     label.text = v.contentDescription
                     label.box = v.width // the name stays inside its tile: when it is wider it scrolls
                     label.setActive(true)
                     ink(label, appsInk) // the row's colour (see fitInk): one colour, not a new one under each tile
-                    if (shouldSlide) {
-                        label.animate()
-                            .translationX(targetX)
-                            .alpha(targetAlpha)
-                            .setDuration(look.focus.duration)
-                            .setInterpolator(DECELERATE)
-                            .start()
-                    } else {
-                        label.translationX = targetX
-                        label.animate()
-                            .alpha(targetAlpha)
-                            .setDuration(look.focus.duration)
-                            .setInterpolator(DECELERATE)
-                            .start()
-                    }
+                    if (!shouldSlide) label.translationX = targetX
+                    if (animate) animateLabel(label, targetX, targetAlpha, look.focus.duration)
+                    else label.alpha = targetAlpha
                 }
                 if (v.width > 0 && label.width > 0) place() else v.post { if (v.isFocused) place() }
             } else {
                 ui.post {
                     if (currentFocus?.parent !== host || editing) {
+                        stopLabelAnim()
                         label.animate().cancel()
-                        label.animate().alpha(0f).setDuration(120).start()
+                        if (animationsAllowed()) animateLabel(label, label.translationX, 0f, 120L)
+                        else label.alpha = 0f
                         label.setActive(false)
                     }
                 }
             }
         }
+    }
+
+    private fun stopLabelAnim() {
+        if (labelAnimRunning) {
+            labelRef?.get()?.removeCallbacks(labelTick)
+            labelAnimRunning = false
+        }
+    }
+
+    private fun animateLabel(label: View, toX: Float, toAlpha: Float, durationMs: Long) {
+        stopLabelAnim()
+        labelRef = WeakReference(label)
+        labelFromX = label.translationX
+        labelToX = toX
+        labelFromA = label.alpha
+        labelToA = toAlpha
+        labelDurationMs = durationMs.coerceAtLeast(1L)
+        labelStartNs = SystemClock.elapsedRealtimeNanos()
+        labelAnimRunning = true
+        label.postOnAnimation(labelTick)
     }
 
     /** Optional per-theme icons: assets/icons/<package>_dark.png, <package>_light.png, or <package>.png. */
@@ -714,6 +753,19 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
     }
 
     internal fun animationsOn() = with(a) { prefs.getBoolean("app_anim", true) }
+
+    internal fun forceAnimationsOn() = with(a) { prefs.getBoolean("force_app_anim", false) }
+
+    internal fun animationsAllowed() = ValueAnimator.areAnimatorsEnabled() || forceAnimationsOn()
+
+    internal fun applyForceAnimations() {
+        with(a) {
+            val force = forceAnimationsOn()
+            glass.forceAnimations = force
+            (layout.appScroll as? SnapScrollView)?.forceAnimations = force
+            (homeCards.host?.parent as? SnapScrollView)?.forceAnimations = force
+        }
+    }
 
     /**
      * Back from an app: the row of the tile it came from settles in, a little larger and dimmer at first. It settles

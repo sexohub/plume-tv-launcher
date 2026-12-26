@@ -172,6 +172,7 @@ internal fun MainActivity.applyGlass() {
     val am = getSystemService(ActivityManager::class.java)
     val savedQuality = prefs.getInt("glass_quality_tier", -1).takeIf { it in 0..2 }
     glass.quality = initialGlassQuality(am?.isLowRamDevice == true, am?.memoryClass ?: 192, Build.VERSION.SDK_INT, savedQuality)
+    homeApps.applyForceAnimations()
     if (!needsSharp) sharpPixels = null // 2 MB, kept only for Clear and Material Glass
     if (was != null && was.first == look && was.second === px) return
     glassShown = look to px

@@ -73,6 +73,7 @@
     <string name="edit_apps_row">Reordenar apps</string>
     <string name="theme">Tema</string>
     <string name="app_animations">Animación al abrir</string>
+    <string name="force_animations">Animar siempre en Plume</string>
     <string name="glass">Cristal</string>
     <string name="glass_material">Cristal Material</string>
     <string name="glass_frosted">Esmerilado</string>
@@ -395,6 +396,7 @@
     <string name="help_theme">Auto usa el tema claro desde el amanecer hasta el atardecer y el oscuro por la noche.</string>
     <string name="help_glass">Desactivado: recuadros opacos. Cristal Material: cristal biselado con refracción. Esmerilado: el fondo desenfocado detrás de los recuadros. Transparente: el fondo nítido detrás de ellos.</string>
     <string name="help_app_animations">La app se abre creciendo desde su recuadro.</string>
+    <string name="help_force_animations">Mantiene las animaciones propias de Plume aunque las del sistema estén desactivadas. No cambia los ajustes de Android.</string>
     <string name="help_wallpaper">Pulsa OK para elegir un fondo.</string>
     <string name="help_wp_tile">Pulsa OK para probarlo. Pulsa cualquier botón para volver.</string>
     <string name="my_uploads">Mis envíos</string>

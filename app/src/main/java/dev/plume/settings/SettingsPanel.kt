@@ -587,6 +587,11 @@ internal fun MainActivity.renderSettings(at: Int = 0) {
             prefs.edit().putBoolean("app_anim", !homeApps.animationsOn()).apply()
             renderSettings(R.string.app_animations)
         },
+        R.string.force_animations to Triple(getString(R.string.force_animations), toggle(homeApps.forceAnimationsOn())) {
+            prefs.edit().putBoolean("force_app_anim", !homeApps.forceAnimationsOn()).apply()
+            homeApps.applyForceAnimations()
+            renderSettings(R.string.force_animations)
+        },
         R.string.folder_photo_changes to Triple(getString(R.string.folder_photo_changes), getString(PHOTO_EVERY[photoEvery()]!!)) { pickPhotoEvery() },
         R.string.wp_sources to Triple(getString(R.string.wp_sources), // the count queries the channels: only when the Shows wallpaper is on, so the settings do not wait for it
             if (ShowsWall.CHOICE in listOf(currentWallpaper(false), currentWallpaper(true))) getString(R.string.n_on, wpSourceList().count { wpSourceOn(it.first) }) else "") { pickWpSources() },
@@ -765,7 +770,7 @@ internal fun MainActivity.renderSettings(at: Int = 0) {
     // In the order things sit on the home screen, top to bottom, then the TV itself.
     val sections = listOf(
         Triple(R.string.section_style, "${rows[R.string.theme]!!.second} · $packName · ${getString(glassName())}",
-            listOf(R.string.theme, R.string.theme_pack, R.string.glass, R.string.app_animations)),
+            listOf(R.string.theme, R.string.theme_pack, R.string.glass, R.string.app_animations, R.string.force_animations)),
         Triple(R.string.section_app_row, "${rows[R.string.apps_in_row]!!.second} · ${rows[R.string.row_position]!!.second}",
             listOf(R.string.edit_apps_row, R.string.apps_in_row, R.string.sort_apps, R.string.icon_style, R.string.icon_pack, R.string.row_size, R.string.app_names, R.string.row_position)),
         // "When hidden" only means something once the row can hide.
