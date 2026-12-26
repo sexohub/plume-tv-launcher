@@ -853,10 +853,17 @@ internal class GlassLayer(context: Context) : View(context) {
         val ox = at[0]
         val oy = at[1]
         val activeLensHost = if (material) lensHost?.get() else null
+        var lensWinCx = Float.NaN
+        var lensWinW = 0f
+        if (activeLensHost != null && lensAlpha > 0.01f && activeLensHost.isShown && lensW > 1f) {
+            activeLensHost.getLocationInWindow(lensHostAt)
+            parentScale(activeLensHost)
+            lensWinCx = lensHostAt[0] - ox.toFloat() + lensCx * scale[0]
+            lensWinW = lensW * scale[0]
+        }
         for (t in tiles) {
             val v = t.view.get() ?: continue
-            // Skip per-tile glass while the single traveling Material Glass lens owns this row.
-            if (activeLensHost != null && v.parent === activeLensHost) continue
+            val inRowLens = activeLensHost != null && v.parent === activeLensHost
             val alpha = alphaOf(v)
             if (alpha == 0 || !v.isShown || !v.getGlobalVisibleRect(visible)) {
                 t.image = null; t.imageShader = null; t.prevShader = null; t.area.setEmpty()
@@ -883,15 +890,24 @@ internal class GlassLayer(context: Context) : View(context) {
             v.getLocationInWindow(at)
             // Where the tile is drawn, lift and row scale included; what a scroll view cuts off stays cut off.
             rect.set(at[0] - ox.toFloat(), at[1] - oy.toFloat(), at[0] - ox + v.width * sx, at[1] - oy + v.height * sy)
+            val drawAlpha = if (inRowLens && !lensWinCx.isNaN() && lensWinW > 1f) {
+                val halfSpan = maxOf(lensWinW, rect.width()) * 0.62f
+                val d = kotlin.math.abs(rect.centerX() - lensWinCx)
+                val u = (1f - d / halfSpan).coerceIn(0f, 1f)
+                val cover = (u * u * (3f - 2f * u) * lensAlpha).coerceIn(0f, 1f)
+                (alpha * (1f - cover * 0.88f)).toInt().coerceIn(0, 255)
+            } else alpha
+            if (drawAlpha == 0) continue
             val baseRadius = when {
                 t.cornerPx >= 0f -> t.cornerPx
                 t.radius < 0f -> minOf(v.width, v.height) / 2f
                 else -> t.radius
             }
-            val rx = baseRadius * sx
-            val ry = baseRadius * sy
-            val lit = v.isFocused
-            val litAmt = if (material && t.focusAmt >= 0f) t.focusAmt else if (lit) 1f else 0f
+            val frameRadius = if (inRowLens) maxOf(baseRadius, 18f * onePx) else baseRadius
+            val rx = frameRadius * sx
+            val ry = frameRadius * sy
+            val lit = v.isFocused && !inRowLens
+            val litAmt = if (inRowLens) 0f else if (material && t.focusAmt >= 0f) t.focusAmt else if (lit) 1f else 0f
             // Remove the tile's own focus transform from the cache key; its image scales with it.
             val left = rect.left - v.translationX * scale[0] + v.pivotX * (sx - scale[0])
             val top = rect.top - v.translationY * scale[1] + v.pivotY * (sy - scale[1])
@@ -907,11 +923,12 @@ internal class GlassLayer(context: Context) : View(context) {
             c.clipRect(visible.left - ox.toFloat(), visible.top - oy.toFloat(), visible.right - ox.toFloat(), visible.bottom - oy.toFloat())
             val sh = sharpShader
             // Regular tiles still paint their rimCard tint on top, so skip shader tinting to prevent double-tinting.
-            val usedMaterialShader = material && s != null && drawMaterialShader(c, s, rx, ry, alpha, litAmt, withTint = false)
+            // Row-lens icons have no background card, so their rest glass frame paints the wallpaper-adaptive tint directly.
+            val usedMaterialShader = material && s != null && drawMaterialShader(c, s, rx, ry, drawAlpha, litAmt, withTint = inRowLens, rowFrame = inRowLens)
             if (sharp != null && !usedMaterialShader && !t.area.isEmpty && (t.image == null || t.bakedArea != t.area)) needsBake = true
             if (usedMaterialShader) {
                 // Rendered in one beveled AGSL pass with refraction, chromatic aberration, and directional Fresnel rim.
-                if (lit) glint(c, v, rx, ry, alpha)
+                if (lit) glint(c, v, rx, ry, drawAlpha)
             } else if (sh != null) {
                 // A tile that moves or changes size (the row sliding down as focus goes up, Cue opening) keeps
                 // its last image, moved and stretched with it, until the new one is baked; the new one then fades in
@@ -919,23 +936,23 @@ internal class GlassLayer(context: Context) : View(context) {
                 // too long. It is drawn only for a tile that has never had an image.
                 val stale = t.image?.takeIf { t.bakedArea != t.area }
                 val image = t.image?.takeIf { t.bakedArea == t.area } ?: stale
-                val imageAlpha = if (image == null) 0 else if (stale != null) alpha else clearImageAlpha(SystemClock.uptimeMillis() - t.readyAt, alpha,
+                val imageAlpha = if (image == null) 0 else if (stale != null) drawAlpha else clearImageAlpha(SystemClock.uptimeMillis() - t.readyAt, drawAlpha,
                     android.animation.ValueAnimator.areAnimatorsEnabled())
-                if (imageAlpha == alpha) t.prevShader = null // faded in: the old image can go
+                if (imageAlpha == drawAlpha) t.prevShader = null // faded in: the old image can go
                 val prev = t.prevShader
-                if (imageAlpha < alpha && prev != null) {
+                if (imageAlpha < drawAlpha && prev != null) {
                     imageBox.set(0f, 0f, t.prevW.toFloat(), t.prevH.toFloat())
                     matrix.setRectToRect(imageBox, rect, Matrix.ScaleToFit.FILL)
                     prev.setLocalMatrix(matrix)
                     lensPaint.shader = prev
-                    lensPaint.alpha = clearBaseAlpha(alpha, imageAlpha)
+                    lensPaint.alpha = clearBaseAlpha(drawAlpha, imageAlpha)
                     c.drawRoundRect(rect, rx, ry, lensPaint)
-                } else if (imageAlpha < alpha) {
+                } else if (imageAlpha < drawAlpha) {
                     matrix.set(sharpBase)
                     matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
                     sh.setLocalMatrix(matrix)
                     lensPaint.shader = sh
-                    lensPaint.alpha = clearBaseAlpha(alpha, imageAlpha)
+                    lensPaint.alpha = clearBaseAlpha(drawAlpha, imageAlpha)
                     c.drawRoundRect(rect, rx, ry, lensPaint)
                 }
                 val imageShader = t.imageShader
@@ -947,23 +964,26 @@ internal class GlassLayer(context: Context) : View(context) {
                     lensPaint.alpha = imageAlpha
                     c.drawRoundRect(rect, rx, ry, lensPaint)
                 }
-                light(c, rx, ry, alpha, lit, t.sheen, litAmt)
-                if (lit) glint(c, v, rx, ry, alpha)
+                if (inRowLens) drawRowFrameTint(c, rx, ry, drawAlpha)
+                light(c, rx, ry, drawAlpha, lit, t.sheen, if (inRowLens) 0.30f else litAmt)
+                if (lit) glint(c, v, rx, ry, drawAlpha)
             } else if (s != null) {
                 matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
                 matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
                 s.setLocalMatrix(matrix)
-                paint.alpha = alpha
+                paint.alpha = drawAlpha
                 c.drawRoundRect(rect, rx, ry, paint)
                 if (grain) {
-                    grainPaint.alpha = alpha
+                    grainPaint.alpha = drawAlpha
                     c.drawRoundRect(rect, rx, ry, grainPaint)
                 }
-                light(c, rx, ry, alpha, lit, t.sheen, litAmt)
-                if (lit) glint(c, v, rx, ry, alpha)
+                if (inRowLens) drawRowFrameTint(c, rx, ry, drawAlpha)
+                light(c, rx, ry, drawAlpha, lit, t.sheen, if (inRowLens) 0.30f else litAmt)
+                if (lit) glint(c, v, rx, ry, drawAlpha)
             } else {
-                light(c, rx, ry, alpha, lit, t.sheen, litAmt)
-                if (lit) glint(c, v, rx, ry, alpha)
+                if (inRowLens) drawRowFrameTint(c, rx, ry, drawAlpha)
+                light(c, rx, ry, drawAlpha, lit, t.sheen, if (inRowLens) 0.30f else litAmt)
+                if (lit) glint(c, v, rx, ry, drawAlpha)
             }
             c.restore()
         }
@@ -988,6 +1008,15 @@ internal class GlassLayer(context: Context) : View(context) {
     }
 
 
+    /** Paints the wallpaper-adaptive Material Glass tint wash for resting row-lens icon frames on API 26–32. */
+    private fun drawRowFrameTint(c: Canvas, rx: Float, ry: Float, alpha: Int) {
+        val tint = materialTint
+        val lum = if (tint != 0) (Color.red(tint) * 299 + Color.green(tint) * 587 + Color.blue(tint) * 114) / 255000f else 0f
+        lensTintPaint.color = if (tint != 0) tint or (0xFF shl 24) else 0xFF1F2228.toInt()
+        lensTintPaint.alpha = (((if (lum >= 0.5f) 0x48 else 0x3D) * alpha) / 255f).toInt().coerceIn(0, 255)
+        c.drawRoundRect(rect, rx, ry, lensTintPaint)
+    }
+
     /**
      * Renders Material Glass through AGSL RuntimeShader (API 33+): beveled SDF surface, refraction,
      * subtle RGB chromatic aberration, tonal tint, and directional mirrored Fresnel rim lighting.
@@ -1003,6 +1032,7 @@ internal class GlassLayer(context: Context) : View(context) {
         withTint: Boolean = true,
         luminousLens: Boolean = false,
         sweepAmt: Float = 0f,
+        rowFrame: Boolean = false,
     ): Boolean {
         if (Build.VERSION.SDK_INT < 33 || materialShaderFailed || width <= 0 || height <= 0 || rect.width() <= 1f || rect.height() <= 1f) return false
         val rs = (materialShader as? RuntimeShader) ?: try {
@@ -1036,6 +1066,12 @@ internal class GlassLayer(context: Context) : View(context) {
             tg = rawG + (0.90f - rawG) * 0.82f
             tb = rawB + (0.96f - rawB) * 0.82f
             ta = 0.12f + 0.08f * f
+        } else if (rowFrame) {
+            tr = if (tint != 0) Color.red(tint) / 255f else 0.12f
+            tg = if (tint != 0) Color.green(tint) / 255f else 0.13f
+            tb = if (tint != 0) Color.blue(tint) / 255f else 0.15f
+            val lum = (tr * 299f + tg * 587f + tb * 114f) / 1000f
+            ta = if (lum >= 0.5f) 0.28f else 0.24f
         } else {
             tr = Color.red(tint) / 255f
             tg = Color.green(tint) / 255f
@@ -1051,13 +1087,13 @@ internal class GlassLayer(context: Context) : View(context) {
         val sAmt = sweepAmt.coerceIn(0f, 1f)
         rs.setFloatUniform("bevelWidth", bevelDp * onePx)
         rs.setFloatUniform("extrusion", extrusionDp * onePx)
-        rs.setFloatUniform("strength", (28f + 12f * f + 10f * sAmt) * onePx)
-        rs.setFloatUniform("aberration", (6f + 3f * f + 3.5f * sAmt) * onePx)
+        rs.setFloatUniform("strength", (if (rowFrame) 20f else 28f + 12f * f + 10f * sAmt) * onePx)
+        rs.setFloatUniform("aberration", (if (rowFrame) 4.5f else 6f + 3f * f + 3.5f * sAmt) * onePx)
         rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
         rs.setFloatUniform("fresnelPower", 1.45f)
         rs.setFloatUniform("rimSharpness", 4.2f)
-        rs.setFloatUniform("rimStrength", 0.90f + 0.35f * f + 0.28f * sAmt)
-        rs.setFloatUniform("rimFloor", 0.24f + 0.14f * f)
+        rs.setFloatUniform("rimStrength", if (rowFrame) 0.72f else 0.90f + 0.35f * f + 0.28f * sAmt)
+        rs.setFloatUniform("rimFloor", if (rowFrame) 0.30f else 0.24f + 0.14f * f)
         materialPaint.shader = rs
         materialPaint.alpha = alpha
         c.drawRoundRect(rect, rx, ry, materialPaint)
