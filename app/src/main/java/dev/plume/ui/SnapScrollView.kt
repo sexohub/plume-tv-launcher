@@ -103,11 +103,9 @@ class SnapScrollView(context: Context, attrs: AttributeSet?) : HorizontalScrollV
         super.onDetachedFromWindow()
     }
 
-    private companion object {
-        const val GLIDE_DURATION_NS = 150_000_000f
-    }
-
     companion object {
+        private const val GLIDE_DURATION_NS = 150_000_000f
+
         /** How far a row scrolled to [at] must move so [left]..[right] fits its padded area of width [inner]. */
         fun snapDelta(left: Int, right: Int, at: Int, padLeft: Int, inner: Int): Int {
             val l = at + padLeft
