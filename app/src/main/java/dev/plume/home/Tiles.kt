@@ -1,6 +1,7 @@
 package dev.plume.home
 
 import android.animation.ValueAnimator
+import android.app.ActivityManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -19,6 +20,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
@@ -40,12 +42,15 @@ import dev.plume.MainActivity.Companion.ROW_TILES
 import dev.plume.R
 import dev.plume.theme.Items
 import dev.plume.ui.FROSTED
+import dev.plume.ui.GlassFrameMonitor
+import dev.plume.ui.GlassQuality
 import dev.plume.ui.MATERIAL
 import dev.plume.ui.MaterialMotion
 import dev.plume.ui.SpringConfig
 import dev.plume.ui.SpringState
 import dev.plume.ui.dp
 import dev.plume.ui.fittingLabel
+import dev.plume.ui.initialGlassQuality
 import dev.plume.ui.materialPressedCornerDp
 import dev.plume.wallpaper.glassActive
 import java.lang.ref.WeakReference
@@ -640,6 +645,10 @@ private val SWEEP_SQUISH_SPRING = SpringConfig(145f, 0.62f, 0.001f)
 
 private class RowMotionDriver(private val activity: MainActivity, parent: ViewGroup) {
     private val parentRef = WeakReference(parent)
+    private val frameMonitor by lazy {
+        val am = activity.getSystemService(ActivityManager::class.java)
+        GlassFrameMonitor(initialGlassQuality(am?.isLowRamDevice == true, am?.memoryClass ?: 192, Build.VERSION.SDK_INT))
+    }
     private val rigs = WeakHashMap<View, TileSpringRig>()
     private var activeRef: WeakReference<View>? = null
     private var lensInitialized = false
@@ -726,7 +735,8 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                 return
             }
             val now = SystemClock.elapsedRealtimeNanos()
-            val dt = if (lastNs == 0L) 1f / 60f else ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            val frameMs = if (lastNs == 0L) 0f else (now - lastNs) / 1_000_000f
+            val dt = if (lastNs == 0L) 1f / 60f else (frameMs / 1000f).coerceIn(0.001f, 0.05f)
             lastNs = now
 
             val density = parent.resources.displayMetrics.density
@@ -889,7 +899,8 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     var targetShove = 0f
                     var targetSquish = 1f
                     val burstActive = actorIdx >= 0 && (pressAmt > 0.001f || launchAmt > 0.001f)
-                    if (sweepActive && sweepAmt > 0.005f) {
+                    val wakeEnabled = activity.glass.quality != GlassQuality.FLUID
+                    if (wakeEnabled && sweepActive && sweepAmt > 0.005f) {
                         val wakeRadius = maxOf(childW * 1.85f, span * 1.85f)
                         val wakePos = abs(dx) / wakeRadius
                         if (wakePos < 1f) {
@@ -1004,6 +1015,12 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
             }
 
             if (anyMoving) {
+                if (rowLens && frameMs > 0f) {
+                    frameMonitor.record(activity.glass.quality, frameMs)?.let { next ->
+                        activity.glass.quality = next
+                        activity.prefs.edit().putInt("glass_quality_tier", next.level).apply()
+                    }
+                }
                 activity.glass.postInvalidateOnAnimation()
                 schedule()
             } else {

@@ -21,6 +21,8 @@ import dev.plume.MainActivity
 import dev.plume.MainActivity.Companion.INK_MARK
 import dev.plume.R
 import dev.plume.ui.dp
+import dev.plume.ui.glassHue
+import dev.plume.ui.meanColour
 import java.util.WeakHashMap
 
 /** White or near-black over a background of luminance [lum], whichever has the higher contrast (WCAG). */
@@ -54,6 +56,12 @@ internal fun MainActivity.fitInk() {
     val apps = listOfNotNull(layout.appsTitle) + names
     // Measured over the whole row, so the On focus name keeps one colour as it moves from tile to tile.
     appsInk = inkBehind(apps + listOfNotNull(layout.appScroll))
+    val rowBand = layout.appScroll?.takeIf { it.isShown && it.width > 0 } ?: homeApps.host
+    val bandHue = rowBand?.let { bandHueBehind(it) }
+    glass.rowMaterialTint = if (bandHue != null) {
+        val rowDark = Color.luminance(appsInk) > 0.5f
+        glassHue(bandHue, rowDark, if (rowDark) 0x3D else 0x48)
+    } else 0
     for (v in apps) ink(v, appsInk, fade = true)
     layout.rowLabel?.let { ink(it, appsInk, fade = true) }
     // Mono tile marks with no explicit tint take the row's ink too, not the theme colour: on a clear-glass
@@ -133,6 +141,31 @@ internal fun MainActivity.inkBehind(views: List<View>): Int {
         for (y in ty(r.top)..ty(r.bottom)) for (x in tx(r.left)..tx(r.right)) px += Color.luminance(f.getPixel(x, y))
         px.toFloatArray()
     })
+}
+
+/** Mean RGB colour of the wallpaper band directly behind [view], or null when no wallpaper picture is active. */
+private fun MainActivity.bandHueBehind(view: View): Int? {
+    val t = wpFrames.firstOrNull() ?: return null
+    val wall = findViewById<View>(R.id.wallpaper)
+    if (!view.isShown || view.width <= 0 || view.height <= 0 || wall.width == 0) return null
+    val at = IntArray(2)
+    wall.getLocationInWindow(at)
+    val (wx, wy) = at[0] to at[1]
+    view.getLocationInWindow(at)
+    val left = at[0] - wx
+    val top = at[1] - wy
+    val s = maxOf(wall.width.toFloat() / t.width, wall.height.toFloat() / t.height)
+    val dx = (wall.width - t.width * s) / 2
+    val dy = (wall.height - t.height * s) / 2
+    val x0 = ((left - dx) / s).toInt().coerceIn(0, t.width - 1)
+    val x1 = ((left + view.width - dx) / s).toInt().coerceIn(x0, t.width - 1)
+    val y0 = ((top - dy) / s).toInt().coerceIn(0, t.height - 1)
+    val y1 = ((top + view.height - dy) / s).toInt().coerceIn(y0, t.height - 1)
+    val w = x1 - x0 + 1
+    val h = y1 - y0 + 1
+    val px = IntArray(w * h)
+    t.getPixels(px, 0, w, x0, y0, w, h)
+    return meanColour(px)
 }
 
 /**

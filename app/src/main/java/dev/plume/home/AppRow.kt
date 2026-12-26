@@ -11,6 +11,7 @@ import dev.plume.MainActivity.Companion.ROW_ALIGN
 import dev.plume.MainActivity.Companion.EDIT_KEYS
 import dev.plume.MainActivity.Companion.HDMI
 import dev.plume.MainActivity.Companion.INK_MARK
+import android.animation.ValueAnimator
 import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.Color
@@ -53,6 +54,7 @@ import dev.plume.ui.dp
 import dev.plume.wallpaper.glassActive
 import java.io.IOException
 import java.lang.ref.WeakReference
+import kotlin.math.abs
 import dev.plume.settings.renderSettings
 
 /**
@@ -553,21 +555,39 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
                 for (i in 0 until names.childCount) (names.getChildAt(i) as? FittingLabel)?.setActive(focused && !editing && i == at)
             }
             if (focused && !editing && rowNames() == "focus") {
-                // Name and place change together, or moving quickly shows the next name under the previous tile for a frame.
+                val targetAlpha = if (dark) 0.85f else 1f
+                // Name and place change together on cold reveal; when already visible, glide smoothly across siblings.
                 // Posted only on first render, when focus lands before layout and every width is still 0. A post that runs
                 // after focus moved on is skipped, or it would show this old name while a newer tile is selected.
                 val place = {
+                    val targetX = v.left + v.width / 2f - label.width / 2f
+                    val shouldSlide = label.alpha > 0.05f && ValueAnimator.areAnimatorsEnabled() && abs(targetX - label.translationX) > 1f
+                    label.animate().cancel()
                     label.text = v.contentDescription
                     label.box = v.width // the name stays inside its tile: when it is wider it scrolls
-                    label.translationX = v.left + v.width / 2f - label.width / 2f
                     label.setActive(true)
                     ink(label, appsInk) // the row's colour (see fitInk): one colour, not a new one under each tile
+                    if (shouldSlide) {
+                        label.animate()
+                            .translationX(targetX)
+                            .alpha(targetAlpha)
+                            .setDuration(look.focus.duration)
+                            .setInterpolator(DECELERATE)
+                            .start()
+                    } else {
+                        label.translationX = targetX
+                        label.animate()
+                            .alpha(targetAlpha)
+                            .setDuration(look.focus.duration)
+                            .setInterpolator(DECELERATE)
+                            .start()
+                    }
                 }
                 if (v.width > 0 && label.width > 0) place() else v.post { if (v.isFocused) place() }
-                label.animate().alpha(if (dark) 0.85f else 1f).setDuration(look.focus.duration).start()
             } else {
                 ui.post {
                     if (currentFocus?.parent !== host || editing) {
+                        label.animate().cancel()
                         label.animate().alpha(0f).setDuration(120).start()
                         label.setActive(false)
                     }

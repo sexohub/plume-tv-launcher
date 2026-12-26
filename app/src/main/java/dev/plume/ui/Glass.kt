@@ -148,6 +148,67 @@ internal data class GlassSpec(
     val material: Boolean = false,
 )
 
+/** Adaptive Material Glass quality tiers prioritizing 60 fps on modest or Android 8–12 TV boxes. */
+internal enum class GlassQuality(val level: Int) {
+    FLUID(0),
+    BALANCED(1),
+    HIGH(2);
+
+    companion object {
+        fun fromLevel(level: Int): GlassQuality = entries.firstOrNull { it.level == level } ?: BALANCED
+    }
+}
+
+/** Picks the starting quality tier from device hardware and any persisted drop-down tier. */
+internal fun initialGlassQuality(
+    isLowRam: Boolean,
+    memoryClassMb: Int,
+    sdkInt: Int,
+    storedLevel: Int? = null,
+): GlassQuality {
+    val hwMax = if (isLowRam || memoryClassMb < 192 || sdkInt < 33) GlassQuality.BALANCED else GlassQuality.HIGH
+    val stored = storedLevel?.takeIf { it in 0..2 }?.let { GlassQuality.fromLevel(it) } ?: return hwMax
+    return if (stored.level < hwMax.level) stored else hwMax
+}
+
+/**
+ * Hysteretic frame-budget monitor fed only while Material Glass animations run.
+ * Steps down after [SLOW_STREAK] consecutive slow frames (> 22 ms) and recovers upward
+ * only after [FAST_STREAK] consecutive smooth frames (< 17.2 ms) to prevent tier flapping.
+ */
+internal class GlassFrameMonitor(private val hwMax: GlassQuality) {
+    private var slowStreak = 0
+    private var fastStreak = 0
+
+    fun record(current: GlassQuality, frameMs: Float): GlassQuality? {
+        if (frameMs <= 0f || frameMs >= 120f) return null
+        if (frameMs > 22f) {
+            fastStreak = 0
+            slowStreak++
+            if (slowStreak >= SLOW_STREAK) {
+                slowStreak = 0
+                if (current.level > 0) return GlassQuality.fromLevel(current.level - 1)
+            }
+        } else if (frameMs < 17.2f) {
+            slowStreak = 0
+            fastStreak++
+            if (fastStreak >= FAST_STREAK) {
+                fastStreak = 0
+                if (current.level < hwMax.level) return GlassQuality.fromLevel(current.level + 1)
+            }
+        } else {
+            slowStreak = 0
+            fastStreak = 0
+        }
+        return null
+    }
+
+    companion object {
+        const val SLOW_STREAK = 6
+        const val FAST_STREAK = 180
+    }
+}
+
 /**
  * Material Glass (m3e×LG): translucent tonal glass with beveled refraction, directional Fresnel rim lighting,
  * subtle chromatic aberration along the bevel (AGSL RuntimeShader on API 33+, dual-rim specular fallback below).
@@ -259,11 +320,18 @@ private const val MATERIAL_GLASS_AGSL = """
         float3 viewDir = float3(0.0, 0.0, 1.0);
         float3 refracted = refract(viewDir, n, 1.0 / 1.5);
         float2 offset = refracted.xy * strength;
-        float2 abOffset = refracted.xy * aberration;
-        half r = background.eval(point + offset + abOffset).r;
-        half g = background.eval(point + offset).g;
-        half b = background.eval(point + offset - abOffset).b;
-        half3 tinted = mix(half3(r, g, b), half3(tint.rgb), tint.a);
+        half3 sampled;
+        if (aberration > 0.001) {
+            float2 abOffset = refracted.xy * aberration;
+            sampled = half3(
+                background.eval(point + offset + abOffset).r,
+                background.eval(point + offset).g,
+                background.eval(point + offset - abOffset).b
+            );
+        } else {
+            sampled = background.eval(point + offset).rgb;
+        }
+        half3 tinted = mix(sampled, half3(tint.rgb), tint.a);
 
         float oneMinus = max(0.0, 1.0 - dot(n, viewDir));
         float fresnel = oneMinus > 1e-4 ? pow(oneMinus, fresnelPower) : 0.0;
@@ -648,6 +716,20 @@ internal class GlassLayer(context: Context) : View(context) {
             field = v
         }
     var materialTint = 0 // ARGB tint blended into the Material Glass shader
+    var rowMaterialTint = 0 // Band-sampled ARGB tint for main apps row frames (0 falls back to materialTint)
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
+    var quality: GlassQuality = GlassQuality.HIGH
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
     private var materialShaderFailed = false
     private var materialShader: Any? = null // RuntimeShader on API 33+, kept as Any to stay safe on minSdk 26
     private val materialPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1010,7 +1092,7 @@ internal class GlassLayer(context: Context) : View(context) {
 
     /** Paints the wallpaper-adaptive Material Glass tint wash for resting row-lens icon frames on API 26–32. */
     private fun drawRowFrameTint(c: Canvas, rx: Float, ry: Float, alpha: Int) {
-        val tint = materialTint
+        val tint = if (rowMaterialTint != 0) rowMaterialTint else materialTint
         val lum = if (tint != 0) (Color.red(tint) * 299 + Color.green(tint) * 587 + Color.blue(tint) * 114) / 255000f else 0f
         lensTintPaint.color = if (tint != 0) tint or (0xFF shl 24) else 0xFF1F2228.toInt()
         lensTintPaint.alpha = (((if (lum >= 0.5f) 0x48 else 0x3D) * alpha) / 255f).toInt().coerceIn(0, 255)
@@ -1051,7 +1133,7 @@ internal class GlassLayer(context: Context) : View(context) {
         }
         bg.setLocalMatrix(matrix)
         val (bevelDp, extrusionDp) = materialGlassMetrics(minOf(rect.width(), rect.height()) / onePx)
-        val tint = materialTint
+        val tint = if (rowFrame && rowMaterialTint != 0) rowMaterialTint else materialTint
         val f = litAmt.coerceIn(0f, 1f)
         val tr: Float
         val tg: Float
@@ -1085,10 +1167,12 @@ internal class GlassLayer(context: Context) : View(context) {
         rs.setFloatUniform("cornerRadius", minOf(rx, ry))
         rs.setFloatUniform("tint", tr, tg, tb, ta)
         val sAmt = sweepAmt.coerceIn(0f, 1f)
+        val useAberration = quality == GlassQuality.HIGH
+        val rowStrength = if (quality == GlassQuality.FLUID) 16f else 20f
         rs.setFloatUniform("bevelWidth", bevelDp * onePx)
         rs.setFloatUniform("extrusion", extrusionDp * onePx)
-        rs.setFloatUniform("strength", (if (rowFrame) 20f else 28f + 12f * f + 10f * sAmt) * onePx)
-        rs.setFloatUniform("aberration", (if (rowFrame) 4.5f else 6f + 3f * f + 3.5f * sAmt) * onePx)
+        rs.setFloatUniform("strength", (if (rowFrame) rowStrength else 28f + 12f * f + 10f * sAmt) * onePx)
+        rs.setFloatUniform("aberration", if (useAberration) (if (rowFrame) 4.5f else 6f + 3f * f + 3.5f * sAmt) * onePx else 0f)
         rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
         rs.setFloatUniform("fresnelPower", 1.45f)
         rs.setFloatUniform("rimSharpness", 4.2f)
@@ -1149,7 +1233,8 @@ internal class GlassLayer(context: Context) : View(context) {
             c.drawRoundRect(rect, crx, cry, lensTintPaint)
             light(c, crx, cry, a, lit = true, sheen = true, litAmt = lensFocusAmt)
         }
-        if (lensSweepAmt > 0.01f) {
+        val drawSweepSheen = quality == GlassQuality.HIGH || (quality == GlassQuality.BALANCED && Build.VERSION.SDK_INT >= 33)
+        if (drawSweepSheen && lensSweepAmt > 0.01f) {
             val band = rect.width() * 0.58f
             val p = if (lensSweepDir >= 0f) lensSweepProgress else 1f - lensSweepProgress
             unit.setScale(band, rect.height())

@@ -1,5 +1,6 @@
 package dev.plume.wallpaper
 
+import android.app.ActivityManager
 import android.content.ContentUris
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -32,6 +33,7 @@ import dev.plume.ui.glassBlur
 import dev.plume.ui.glassScreen
 import dev.plume.ui.glassSharp
 import dev.plume.ui.glassSpecOf
+import dev.plume.ui.initialGlassQuality
 import dev.plume.ui.lookOf
 import dev.plume.ui.meanColour
 import dev.plume.wallpaper.Bing
@@ -167,6 +169,9 @@ internal fun MainActivity.applyGlass() {
     glass.shade = activeGlass?.shade ?: 0
     glass.material = activeGlass == MATERIAL
     glass.materialTint = look.glass.tile(lit = false)
+    val am = getSystemService(ActivityManager::class.java)
+    val savedQuality = prefs.getInt("glass_quality_tier", -1).takeIf { it in 0..2 }
+    glass.quality = initialGlassQuality(am?.isLowRamDevice == true, am?.memoryClass ?: 192, Build.VERSION.SDK_INT, savedQuality)
     if (!needsSharp) sharpPixels = null // 2 MB, kept only for Clear and Material Glass
     if (was != null && was.first == look && was.second === px) return
     glassShown = look to px
