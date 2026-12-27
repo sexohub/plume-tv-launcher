@@ -1096,7 +1096,7 @@ internal class GlassLayer(context: Context) : View(context) {
         val tint = if (rowMaterialTint != 0) rowMaterialTint else materialTint
         val lum = if (tint != 0) (Color.red(tint) * 299 + Color.green(tint) * 587 + Color.blue(tint) * 114) / 255000f else 0f
         lensTintPaint.color = if (tint != 0) tint or (0xFF shl 24) else 0xFF1F2228.toInt()
-        lensTintPaint.alpha = (((if (lum >= 0.5f) 0x48 else 0x3D) * alpha) / 255f).toInt().coerceIn(0, 255)
+        lensTintPaint.alpha = (((if (lum >= 0.5f) 0x57 else 0x66) * alpha) / 255f).toInt().coerceIn(0, 255)
         c.drawRoundRect(rect, rx, ry, lensTintPaint)
     }
 
@@ -1134,27 +1134,29 @@ internal class GlassLayer(context: Context) : View(context) {
         }
         bg.setLocalMatrix(matrix)
         val (bevelDp, extrusionDp) = materialGlassMetrics(minOf(rect.width(), rect.height()) / onePx)
-        val tint = if (rowFrame && rowMaterialTint != 0) rowMaterialTint else materialTint
+        val tint = if ((rowFrame || luminousLens) && rowMaterialTint != 0) rowMaterialTint else materialTint
         val f = litAmt.coerceIn(0f, 1f)
         val tr: Float
         val tg: Float
         val tb: Float
         val ta: Float
         if (luminousLens) {
-            val rawR = if (tint != 0) Color.red(tint) / 255f else 0.86f
-            val rawG = if (tint != 0) Color.green(tint) / 255f else 0.90f
-            val rawB = if (tint != 0) Color.blue(tint) / 255f else 0.96f
-            // Lift dark tints toward cool frosted crystal so the lens shines crisply over dark wallpapers.
-            tr = rawR + (0.86f - rawR) * 0.82f
-            tg = rawG + (0.90f - rawG) * 0.82f
-            tb = rawB + (0.96f - rawB) * 0.82f
-            ta = 0.12f + 0.08f * f
+            val rawR = if (tint != 0) Color.red(tint) / 255f else 0.12f
+            val rawG = if (tint != 0) Color.green(tint) / 255f else 0.13f
+            val rawB = if (tint != 0) Color.blue(tint) / 255f else 0.15f
+            val lum = (rawR * 299f + rawG * 587f + rawB * 114f) / 1000f
+            // Preserve smoked row-glass contrast so white glyphs stay legible over bright wallpaper areas.
+            val lift = if (lum >= 0.5f) 0.16f else 0.08f
+            tr = rawR + (0.86f - rawR) * lift
+            tg = rawG + (0.90f - rawG) * lift
+            tb = rawB + (0.96f - rawB) * lift
+            ta = (if (lum >= 0.5f) 0.32f else 0.38f) + 0.04f * f
         } else if (rowFrame) {
             tr = if (tint != 0) Color.red(tint) / 255f else 0.12f
             tg = if (tint != 0) Color.green(tint) / 255f else 0.13f
             tb = if (tint != 0) Color.blue(tint) / 255f else 0.15f
             val lum = (tr * 299f + tg * 587f + tb * 114f) / 1000f
-            ta = if (lum >= 0.5f) 0.28f else 0.24f
+            ta = if (lum >= 0.5f) 0.34f else 0.40f
         } else {
             tr = Color.red(tint) / 255f
             tg = Color.green(tint) / 255f
@@ -1169,16 +1171,16 @@ internal class GlassLayer(context: Context) : View(context) {
         rs.setFloatUniform("tint", tr, tg, tb, ta)
         val sAmt = sweepAmt.coerceIn(0f, 1f)
         val useAberration = quality == GlassQuality.HIGH
-        val rowStrength = if (quality == GlassQuality.FLUID) 16f else 20f
+        val rowStrength = if (quality == GlassQuality.FLUID) 20f else 28f
         rs.setFloatUniform("bevelWidth", bevelDp * onePx)
         rs.setFloatUniform("extrusion", extrusionDp * onePx)
         rs.setFloatUniform("strength", (if (rowFrame) rowStrength else 28f + 12f * f + 10f * sAmt) * onePx)
-        rs.setFloatUniform("aberration", if (useAberration) (if (rowFrame) 4.5f else 6f + 3f * f + 3.5f * sAmt) * onePx else 0f)
+        rs.setFloatUniform("aberration", if (useAberration) (if (rowFrame) 5.5f else 6f + 3f * f + 3.5f * sAmt) * onePx else 0f)
         rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
         rs.setFloatUniform("fresnelPower", 1.45f)
         rs.setFloatUniform("rimSharpness", 4.2f)
-        rs.setFloatUniform("rimStrength", if (rowFrame) 0.72f else 0.90f + 0.35f * f + 0.28f * sAmt)
-        rs.setFloatUniform("rimFloor", if (rowFrame) 0.30f else 0.24f + 0.14f * f)
+        rs.setFloatUniform("rimStrength", if (rowFrame) 0.88f else 0.90f + 0.35f * f + 0.28f * sAmt)
+        rs.setFloatUniform("rimFloor", if (rowFrame) 0.26f else 0.24f + 0.14f * f)
         materialPaint.shader = rs
         materialPaint.alpha = alpha
         c.drawRoundRect(rect, rx, ry, materialPaint)
@@ -1229,8 +1231,10 @@ internal class GlassLayer(context: Context) : View(context) {
                 paint.alpha = a
                 c.drawRoundRect(rect, crx, cry, paint)
             }
-            lensTintPaint.color = 0xFFEBF2FF.toInt()
-            lensTintPaint.alpha = (((0x1C + 0x16 * lensFocusAmt.coerceIn(0f, 1f)) * a) / 255f).toInt().coerceIn(0, 255)
+            val tint = if (rowMaterialTint != 0) rowMaterialTint else materialTint
+            val lum = if (tint != 0) (Color.red(tint) * 299 + Color.green(tint) * 587 + Color.blue(tint) * 114) / 255000f else 0f
+            lensTintPaint.color = if (tint != 0) tint or (0xFF shl 24) else 0xFF1F2228.toInt()
+            lensTintPaint.alpha = ((((if (lum >= 0.5f) 0x54 else 0x66) + 0x0A * lensFocusAmt.coerceIn(0f, 1f)) * a) / 255f).toInt().coerceIn(0, 255)
             c.drawRoundRect(rect, crx, cry, lensTintPaint)
             light(c, crx, cry, a, lit = true, sheen = true, litAmt = lensFocusAmt)
         }
@@ -1287,15 +1291,16 @@ internal class GlassLayer(context: Context) : View(context) {
      */
     private fun glint(c: Canvas, v: View, rx: Float, ry: Float, alpha: Int, dirRight: Boolean? = null) {
         val now = SystemClock.uptimeMillis()
+        val animOn = forceAnimations || android.animation.ValueAnimator.areAnimatorsEnabled()
         if (glintTile?.get() !== v) {
             glintTile = WeakReference(v)
             glintSince = now
             if (dirRight != null) glintRight = dirRight
             else if (!glintX.isNaN()) glintRight = rect.centerX() >= glintX
             glintX = rect.centerX()
-            until = maxOf(until, now + GLINT_WAIT + GLINT_MS)
+            if (animOn) until = maxOf(until, now + GLINT_WAIT + GLINT_MS)
         }
-        if (!material && !forceAnimations && !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        if (!animOn) return
         val t = glintAt(now - glintSince) ?: return
         val band = rect.width() * 0.35f
         unit.setScale(band, 1f)

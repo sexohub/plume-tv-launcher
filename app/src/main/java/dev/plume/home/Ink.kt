@@ -23,6 +23,7 @@ import dev.plume.R
 import dev.plume.ui.dp
 import dev.plume.ui.glassHue
 import dev.plume.ui.meanColour
+import dev.plume.wallpaper.glassActive
 import java.util.WeakHashMap
 
 /** White or near-black over a background of luminance [lum], whichever has the higher contrast (WCAG). */
@@ -60,20 +61,21 @@ internal fun MainActivity.fitInk() {
     val bandHue = rowBand?.let { bandHueBehind(it) }
     glass.rowMaterialTint = if (bandHue != null) {
         val rowDark = Color.luminance(appsInk) > 0.5f
-        glassHue(bandHue, rowDark, if (rowDark) 0x3D else 0x48)
+        glassHue(bandHue, rowDark, if (rowDark) 0x66 else 0x57)
     } else 0
     for (v in apps) ink(v, appsInk, fade = true)
     layout.rowLabel?.let { ink(it, appsInk, fade = true) }
     // Mono tile marks with no explicit tint take the row's ink too, not the theme colour: on a clear-glass
     // tile over a dark wallpaper a light theme's near-black mark would vanish. Child 0 is the mark in every
     // tile layout; banner tiles carry no tag and keep their own picture.
+    val markInk = if (glassActive()) appsInk else look.fg
     val appHost = homeApps.host
     if (appHost != null) for (i in 0 until appHost.childCount) {
         val tile = appHost.getChildAt(i) as? ViewGroup
         // An app line: its name and mono mark follow the row's adaptive ink.
         if (tile != null && homeApps.iconRows()) { homeApps.paintRow(tile); continue }
         val mark = tile?.getChildAt(0) as? ImageView
-        if (mark?.tag == INK_MARK) mark.setColorFilter(appsInk)
+        if (mark?.tag == INK_MARK) mark.setColorFilter(markInk)
     }
     // Carousel panels keep white text on their art; only their dots follow the wallpaper.
     val cols = homeCards.host?.takeIf { homeCards.carousel == null }?.let { row -> (0 until row.childCount).map { row.getChildAt(it) as ViewGroup } }.orEmpty()

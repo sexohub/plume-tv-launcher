@@ -478,7 +478,8 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
     /** An app line's name and mono mark follow the row's adaptive ink; focus lifts the line and brightens its tile. */
     internal fun paintRow(line: ViewGroup) {
         with(a) {
-            ((line.getChildAt(0) as? ViewGroup)?.getChildAt(0) as? ImageView)?.takeIf { it.tag == INK_MARK }?.setColorFilter(appsInk)
+            val markInk = if (glassActive()) appsInk else look.fg
+            ((line.getChildAt(0) as? ViewGroup)?.getChildAt(0) as? ImageView)?.takeIf { it.tag == INK_MARK }?.setColorFilter(markInk)
             (line.getChildAt(1) as? TextView)?.let { ink(it, appsInk) }
         }
     }

@@ -752,26 +752,34 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     )
             }
             var anyMoving = false
+            val animOn = activity.homeApps.animationsAllowed()
 
             if (rowLens) {
                 val launch = pendingLaunch
                 val launchElapsed = if (launch != null) SystemClock.uptimeMillis() - pendingLaunchAtMs else 0L
-                val launchReady = launch != null && ((lensPress.value >= 0.85f && launchElapsed >= 250L) || launchElapsed >= 360L)
+                val launchReady = launch != null && (!animOn || (lensPress.value >= 0.85f && launchElapsed >= 250L) || launchElapsed >= 360L)
                 if (launchReady) {
                     pendingLaunch = null
                     pendingLaunchAtMs = 0L
                     lensPressing = false
                     lensPendingRelease = false
                     if (!activity.isDestroyed && !activity.isFinishing && activity.resumed) launch.invoke()
-                } else if (lensPendingRelease && lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD) {
+                } else if (lensPendingRelease && (!animOn || lensPress.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD)) {
                     lensPressing = false
                     lensPendingRelease = false
                 }
                 val pressTarget = if (lensPressing || lensPendingRelease || pendingLaunch != null) 1f else 0f
-                val pressCfg = if (pressTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING
-                if (lensPress.step(pressTarget, pressCfg, dt)) anyMoving = true
                 val launchTarget = if (pendingLaunch != null) 1f else 0f
-                if (lensLaunch.step(launchTarget, if (launchTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
+                if (animOn) {
+                    val pressCfg = if (pressTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING
+                    if (lensPress.step(pressTarget, pressCfg, dt)) anyMoving = true
+                    if (lensLaunch.step(launchTarget, if (launchTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
+                } else {
+                    lensPress.value = pressTarget
+                    lensPress.velocity = 0f
+                    lensLaunch.value = launchTarget
+                    lensLaunch.velocity = 0f
+                }
 
                 if (active != null && active.width > 0 && active.height > 0) {
                     val g = currentTargetGeometry(active)
@@ -796,7 +804,6 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     }
                 }
 
-                val animOn = activity.homeApps.animationsAllowed()
                 val alphaTarget = if (active != null && lensInitialized) 1f else 0f
                 if (animOn) {
                     if (lensAlpha.step(alphaTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
@@ -949,7 +956,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     child.translationX = rig.shoveX.value
                     child.scaleX = iconScale * rig.squishX.value
                     child.scaleY = iconScale
-                    val dimAmt = (0.26f + 0.22f * launchAmt).coerceAtMost(0.48f)
+                    val dimAmt = (0.14f * launchAmt).coerceAtMost(0.14f)
                     child.alpha = 1f - dimAmt * lensA * (1f - prox)
                 }
 
@@ -973,13 +980,18 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     val rig = rigs.getOrPut(child) { TileSpringRig(meta.restRadiusPx) }
                     val focused = child === active
 
-                    if (rig.pendingRelease && rig.press.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD) {
+                    if (rig.pendingRelease && (!animOn || rig.press.value >= MaterialMotion.PRESS_RELEASE_THRESHOLD)) {
                         rig.pressing = false
                         rig.pendingRelease = false
                     }
                     val pressTarget = if (rig.pressing || rig.pendingRelease) 1f else 0f
-                    val pressCfg = if (pressTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING
-                    if (rig.press.step(pressTarget, pressCfg, dt)) anyMoving = true
+                    if (animOn) {
+                        val pressCfg = if (pressTarget > 0.5f) MaterialMotion.ACTOR_SPRING else MaterialMotion.CORNER_SPRING
+                        if (rig.press.step(pressTarget, pressCfg, dt)) anyMoving = true
+                    } else {
+                        rig.press.value = pressTarget
+                        rig.press.velocity = 0f
+                    }
 
                     val grow = if (focused && child.width > 0) {
                         focusGrow(meta.lift, gapPx, child.width.toFloat(), sideBleedPx)
@@ -995,14 +1007,29 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
                     } else meta.restRadiusPx
                     val focusTarget = if (focused) 1f else 0f
 
-                    val scaleCfg = if (focused) MaterialMotion.ACTOR_SPRING else MaterialMotion.REACTOR_SPRING
-                    val riseCfg = if (focused) MaterialMotion.ACTOR_SPRING else MaterialMotion.REACTOR_SPRING
-                    if (rig.scale.step(scaleTarget, scaleCfg, dt)) anyMoving = true
-                    if (rig.riseY.step(riseTarget, riseCfg, dt)) anyMoving = true
-                    if (rig.shoveX.step(0f, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
-                    if (rig.squishX.step(1f, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
-                    if (rig.cornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
-                    if (rig.focusAmt.step(focusTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
+                    if (animOn) {
+                        val scaleCfg = if (focused) MaterialMotion.ACTOR_SPRING else MaterialMotion.REACTOR_SPRING
+                        val riseCfg = if (focused) MaterialMotion.ACTOR_SPRING else MaterialMotion.REACTOR_SPRING
+                        if (rig.scale.step(scaleTarget, scaleCfg, dt)) anyMoving = true
+                        if (rig.riseY.step(riseTarget, riseCfg, dt)) anyMoving = true
+                        if (rig.shoveX.step(0f, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
+                        if (rig.squishX.step(1f, MaterialMotion.REACTOR_SPRING, dt)) anyMoving = true
+                        if (rig.cornerPx.step(cornerTarget, MaterialMotion.CORNER_SPRING, dt)) anyMoving = true
+                        if (rig.focusAmt.step(focusTarget, MaterialMotion.ACTOR_SPRING, dt)) anyMoving = true
+                    } else {
+                        rig.scale.value = scaleTarget
+                        rig.scale.velocity = 0f
+                        rig.riseY.value = riseTarget
+                        rig.riseY.velocity = 0f
+                        rig.shoveX.value = 0f
+                        rig.shoveX.velocity = 0f
+                        rig.squishX.value = 1f
+                        rig.squishX.velocity = 0f
+                        rig.cornerPx.value = cornerTarget
+                        rig.cornerPx.velocity = 0f
+                        rig.focusAmt.value = focusTarget
+                        rig.focusAmt.velocity = 0f
+                    }
 
                     child.scaleX = rig.scale.value * rig.squishX.value
                     child.scaleY = rig.scale.value
