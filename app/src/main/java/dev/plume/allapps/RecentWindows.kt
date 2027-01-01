@@ -25,7 +25,9 @@ import dev.plume.ui.pill
 import dev.plume.ui.label
 import dev.plume.ui.decode
 import dev.plume.home.style
+import dev.plume.ui.ClockTween
 import dev.plume.ui.dp
+import dev.plume.ui.runTween
 
 /** Recent apps: scale of the windows beside the selected one. */
 internal const val SIDE_WINDOW = 0.78f
@@ -71,22 +73,39 @@ internal class RecentWindows(private val a: MainActivity, private val open: () -
      * The windows for [list], starting at [focus] without motion. [opening]: they settle in from slightly smaller,
      * as Plume's sheets do. [clear] is the Clear all button above them; [onRemove] gets a window's card, package and index.
      */
+    private val clockMotion by lazy { ClockTween(strip) }
+
     fun show(list: List<App>, focus: String?, opening: Boolean, clear: View, onRemove: (View, String, Int) -> Unit) {
         strip.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
         build(list, focus, clear, onRemove)
         if (opening) strip.apply {
-            val animate = a.homeApps.animationsOn() && ValueAnimator.areAnimatorsEnabled()
+            val animate = a.homeApps.animationsOn() && a.homeApps.animationsAllowed()
             alpha = if (animate) 0f else 1f
             scaleX = if (animate) 0.94f else 1f
             scaleY = scaleX
-            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(if (animate) 220 else 0).setInterpolator(EASE).start()
+            runTween(
+                animate = animate,
+                force = a.homeApps.forceAnimationsOn(),
+                durationMs = if (animate) 220L else 0L,
+                interpolator = EASE,
+                alpha = 1f,
+                scaleX = 1f,
+                scaleY = 1f,
+            )
         }
     }
 
     /** Back: the windows shrink away, then [done] runs. */
     fun leave(done: () -> Unit) {
-        strip.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(150).setInterpolator(EASE)
-            .withEndAction { strip.alpha = 1f; strip.scaleX = 1f; strip.scaleY = 1f; done() }.start()
+        strip.runTween(
+            animate = a.homeApps.animationsOn() && a.homeApps.animationsAllowed(),
+            force = a.homeApps.forceAnimationsOn(),
+            durationMs = 150L,
+            interpolator = EASE,
+            alpha = 0f,
+            scaleX = 0.94f,
+            scaleY = 0.94f,
+        ) { strip.alpha = 1f; strip.scaleX = 1f; strip.scaleY = 1f; done() }
     }
 
     /**
@@ -148,15 +167,26 @@ internal class RecentWindows(private val a: MainActivity, private val open: () -
     /** Glide the strip to window [to] from wherever it is now; a new press takes over mid-way, with no jump. */
     private fun move(to: Int, width: Int, gap: Int) {
         motion?.cancel()
+        clockMotion.cancel()
         val from = at
         if (from == to.toFloat()) return place(from, width, gap)
-        if (!a.homeApps.animationsOn() || !ValueAnimator.areAnimatorsEnabled()) return place(to.toFloat(), width, gap)
+        if (!a.homeApps.animationsOn() || !a.homeApps.animationsAllowed()) return place(to.toFloat(), width, gap)
         a.glass.kick(400) // the frost follows the windows while they move
-        motion = ValueAnimator.ofFloat(from, to.toFloat()).apply {
-            duration = 300
-            interpolator = EASE
-            addUpdateListener { place(it.animatedValue as Float, width, gap) }
-            start()
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            motion = ValueAnimator.ofFloat(from, to.toFloat()).apply {
+                duration = 300
+                interpolator = EASE
+                addUpdateListener { place(it.animatedValue as Float, width, gap) }
+                start()
+            }
+        } else {
+            clockMotion.start(
+                from = from,
+                to = to.toFloat(),
+                durationMs = 300L,
+                interpolator = EASE,
+                onUpdate = { place(it, width, gap) },
+            )
         }
     }
 

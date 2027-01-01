@@ -207,10 +207,16 @@ function ConnectedGroupDemo({ wallpaper, theme, optical }: MotionDemoProps) {
     }
   }, [render]);
 
+  const replayTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     wake();
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (replayTimerRef.current !== null) {
+        window.clearTimeout(replayTimerRef.current);
+        replayTimerRef.current = null;
+      }
     };
   }, [wake, wallpaper, theme, optical]);
 
@@ -219,7 +225,9 @@ function ConnectedGroupDemo({ wallpaper, theme, optical }: MotionDemoProps) {
     pressingRef.current = 1;
     pendingRelRef.current = -1;
     wake();
-    window.setTimeout(() => {
+    if (replayTimerRef.current !== null) window.clearTimeout(replayTimerRef.current);
+    replayTimerRef.current = window.setTimeout(() => {
+      replayTimerRef.current = null;
       pendingRelRef.current = 1;
       wake();
     }, 90);
@@ -269,6 +277,12 @@ function ConnectedGroupDemo({ wallpaper, theme, optical }: MotionDemoProps) {
                 wake();
               }
             }}
+            onPointerCancel={() => {
+              if (pressingRef.current === idx) {
+                pendingRelRef.current = idx;
+                wake();
+              }
+            }}
             style={{ textShadow: textShadow(theme) }}
             className={`absolute z-10 flex flex-col items-center justify-center gap-1 text-xs font-medium focus:outline-none ${textClass(theme)}`}
           >
@@ -297,9 +311,7 @@ function SweepPressDemo({ wallpaper, theme, optical }: MotionDemoProps) {
   const count = 5;
   const pressSprings = useRef<SpringState[]>(Array.from({ length: count }, () => ({ value: 0, velocity: 0 })));
   const shoveSprings = useRef<SpringState[]>(Array.from({ length: count }, () => ({ value: 0, velocity: 0 })));
-  const cornerSprings = useRef<SpringState[]>(
-    Array.from({ length: count }, (_, i) => ({ value: i === 2 ? 12 : 24, velocity: 0 })),
-  );
+  const pillCorner = useRef<SpringState>({ value: 32, velocity: 0 });
   const pillX = useRef<SpringState>({ value: 2, velocity: 0 });
 
   const icons = [Home, Film, Music, Bookmark, Star];
@@ -324,6 +336,7 @@ function SweepPressDemo({ wallpaper, theme, optical }: MotionDemoProps) {
     ];
 
     // Shape 1: sliding sticky active glass pill inside the bar
+    if (stepSpring(pillCorner.current, sweepingRef.current ? 14 : 32, CORNER_SPRING, dt)) moving = true;
     const pW = slotW * 0.92;
     const pH = barH * (sweepingRef.current ? 1.02 : 0.9);
     const pX = startX + pillX.current.value * slotW + (slotW - pW) * 0.5;
@@ -332,7 +345,7 @@ function SweepPressDemo({ wallpaper, theme, optical }: MotionDemoProps) {
       y: 0.5 - pH * 0.5,
       w: pW,
       h: pH,
-      radius: sweepingRef.current ? 14 : 32,
+      radius: Math.max(12, Math.min(34, pillCorner.current.value)),
       focused: true,
       focusAmt: sweepingRef.current ? 1 : 0.78,
     });
@@ -344,7 +357,6 @@ function SweepPressDemo({ wallpaper, theme, optical }: MotionDemoProps) {
       const targetShove = dist === -1 ? -0.012 : dist === 1 ? 0.012 : 0;
       if (stepSpring(pressSprings.current[i], targetPress, ACTOR_SPRING, dt)) moving = true;
       if (stepSpring(shoveSprings.current[i], targetShove, REACTOR_SPRING, dt)) moving = true;
-      if (stepSpring(cornerSprings.current[i], isActive ? 12 : 24, CORNER_SPRING, dt)) moving = true;
 
       const el = iconRefs.current[i];
       if (el) {
@@ -437,6 +449,18 @@ function SweepPressDemo({ wallpaper, theme, optical }: MotionDemoProps) {
         onPointerUp={() => {
           sweepingRef.current = false;
           wake();
+        }}
+        onPointerLeave={() => {
+          if (sweepingRef.current) {
+            sweepingRef.current = false;
+            wake();
+          }
+        }}
+        onPointerCancel={() => {
+          if (sweepingRef.current) {
+            sweepingRef.current = false;
+            wake();
+          }
         }}
       >
         <MaterialGlassCanvas
@@ -893,10 +917,22 @@ function FullBumpDemo({ wallpaper, theme, optical }: MotionDemoProps) {
     }
   }, [render]);
 
+  const tapTimersRef = useRef<number[]>([]);
+
+  const scheduleTapTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      tapTimersRef.current = tapTimersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    tapTimersRef.current.push(id);
+  }, []);
+
   useEffect(() => {
     wake();
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      tapTimersRef.current.forEach((id) => window.clearTimeout(id));
+      tapTimersRef.current = [];
     };
   }, [wake, wallpaper, theme, optical]);
 
@@ -905,12 +941,12 @@ function FullBumpDemo({ wallpaper, theme, optical }: MotionDemoProps) {
     materialDown.current = true;
     waitRelease.current = false;
     wake();
-    window.setTimeout(() => {
+    scheduleTapTimeout(() => {
       normalDown.current = false;
       waitRelease.current = true;
       wake();
     }, 35);
-  }, [wake]);
+  }, [wake, scheduleTapTimeout]);
 
   return (
     <DemoShell
@@ -938,7 +974,7 @@ function FullBumpDemo({ wallpaper, theme, optical }: MotionDemoProps) {
           onClick={() => {
             normalDown.current = true;
             wake();
-            window.setTimeout(() => {
+            scheduleTapTimeout(() => {
               normalDown.current = false;
               wake();
             }, 35);
@@ -956,7 +992,7 @@ function FullBumpDemo({ wallpaper, theme, optical }: MotionDemoProps) {
             materialDown.current = true;
             waitRelease.current = false;
             wake();
-            window.setTimeout(() => {
+            scheduleTapTimeout(() => {
               waitRelease.current = true;
               wake();
             }, 35);
@@ -994,7 +1030,6 @@ function TvLiquidLensDemo({ wallpaper, theme, optical }: MotionDemoProps) {
   const toIdx = useRef(0);
   const travel = useRef<SpringState>({ value: 1, velocity: 0 });
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const timerRef = useRef<number | null>(null);
 
   const tvItems = [
     { label: 'Cine', icon: Film },
@@ -1058,7 +1093,6 @@ function TvLiquidLensDemo({ wallpaper, theme, optical }: MotionDemoProps) {
     wake();
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
   }, [wake, wallpaper, theme, optical]);
 

@@ -16,6 +16,7 @@ import dev.plume.home.inkBehind
 import dev.plume.home.launch
 import dev.plume.ui.pill
 import dev.plume.ui.dp
+import dev.plume.ui.runTween
 import java.lang.ref.WeakReference
 
 /**
@@ -120,9 +121,16 @@ internal class RecentApps(private val a: MainActivity, private val frame: AllApp
     private fun remove(card: View, pkg: String, index: Int) {
         forget(pkg)
         val done = { open(at = index) }
-        if (!a.homeApps.animationsOn() || !ValueAnimator.areAnimatorsEnabled()) return done()
-        card.animate().alpha(0f).scaleX(SIDE_WINDOW).scaleY(SIDE_WINDOW).setDuration(180).setInterpolator(EASE)
-            .withEndAction { if (isOpen) done() }.start()
+        if (!a.homeApps.animationsOn() || !a.homeApps.animationsAllowed()) return done()
+        card.runTween(
+            animate = true,
+            force = a.homeApps.forceAnimationsOn(),
+            durationMs = 180L,
+            interpolator = EASE,
+            alpha = 0f,
+            scaleX = SIDE_WINDOW,
+            scaleY = SIDE_WINDOW,
+        ) { if (isOpen) done() }
     }
 
     /**

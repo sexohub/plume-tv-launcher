@@ -553,6 +553,12 @@ internal class GlassLayer(context: Context) : View(context) {
         var prevShader: BitmapShader? = null // the image before this one, for the new one to fade in over
         var prevW = 0
         var prevH = 0
+        var lastPrevW = 0
+        var lastPrevH = 0
+        val lastPrevRect = RectF()
+        val lastImageRect = RectF()
+        var lastImageW = 0
+        var lastImageH = 0
         var cornerPx: Float = -1f // spring-morphed corner radius in px; -1f uses [radius]
         var focusAmt: Float = -1f // continuous focus intensity (0..1); -1f follows v.isFocused
     }
@@ -614,7 +620,11 @@ internal class GlassLayer(context: Context) : View(context) {
         cacheVersion++
         sharpBase.setScale(width / sharpSize.first, height / sharpSize.second)
         sh?.setLocalMatrix(sharpBase)
-        tiles.forEach { it.image = null; it.imageShader = null; it.prevShader = null; it.bakedArea.setEmpty() }
+        invalidateShaderCaches()
+        tiles.forEach {
+            it.image = null; it.imageShader = null; it.prevShader = null; it.bakedArea.setEmpty()
+            it.lastPrevRect.setEmpty(); it.lastImageRect.setEmpty()
+        }
         lensPaint.shader = sh
         invalidate()
     }
@@ -735,6 +745,75 @@ internal class GlassLayer(context: Context) : View(context) {
     private var materialShader: Any? = null // RuntimeShader on API 33+, kept as Any to stay safe on minSdk 26
     private val materialPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lensTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Cached last-applied matrices/uniforms so resting frames skip redundant setLocalMatrix & JNI uniform calls.
+    private var lastBgShader: BitmapShader? = null
+    private var lastBgIsSharp = false
+    private var lastBgLens = Float.NaN
+    private var lastBgCx = Float.NaN
+    private var lastBgCy = Float.NaN
+    private var lastBgW = -1
+    private var lastBgH = -1
+    private var lastMatShader: Any? = null
+    private var lastMatBg: BitmapShader? = null
+    private var lastMatCx = Float.NaN
+    private var lastMatCy = Float.NaN
+    private var lastMatHw = Float.NaN
+    private var lastMatHh = Float.NaN
+    private var lastMatRadius = Float.NaN
+    private var lastMatTr = Float.NaN
+    private var lastMatTg = Float.NaN
+    private var lastMatTb = Float.NaN
+    private var lastMatTa = Float.NaN
+    private var lastMatBevel = Float.NaN
+    private var lastMatExtrusion = Float.NaN
+    private var lastMatStrength = Float.NaN
+    private var lastMatAberration = Float.NaN
+    private var lastMatRimStrength = Float.NaN
+    private var lastMatRimFloor = Float.NaN
+    private var lastSweepBand = Float.NaN
+    private var lastSweepH = Float.NaN
+    private var lastSweepLeft = Float.NaN
+    private var lastSweepTop = Float.NaN
+    private var lastSheenH = Float.NaN
+    private var lastSheenTop = Float.NaN
+    private var lastBevelL = Float.NaN
+    private var lastBevelT = Float.NaN
+    private var lastBevelW = Float.NaN
+    private var lastBevelH = Float.NaN
+    private var lastRimH = Float.NaN
+    private var lastRimTop = Float.NaN
+    private var lastGlintBand = Float.NaN
+    private var lastGlintTx = Float.NaN
+
+    private fun invalidateShaderCaches() {
+        lastBgShader = null
+        lastMatBg = null
+        lastMatShader = null
+    }
+
+    /** Updates [bg]'s local matrix only when shader instance, viewport, lens, or center actually changed. */
+    private fun bindBgShader(bg: BitmapShader, cx: Float, cy: Float): Boolean {
+        val isSharp = bg === sharpShader
+        if (lastBgShader === bg && lastBgIsSharp == isSharp && lastBgLens == lens &&
+            lastBgCx == cx && lastBgCy == cy && lastBgW == width && lastBgH == height) {
+            return false
+        }
+        if (isSharp) {
+            matrix.set(sharpBase)
+        } else {
+            matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
+        }
+        matrix.postScale(lens, lens, cx, cy)
+        bg.setLocalMatrix(matrix)
+        lastBgShader = bg
+        lastBgIsSharp = isSharp
+        lastBgLens = lens
+        lastBgCx = cx
+        lastBgCy = cy
+        lastBgW = width
+        lastBgH = height
+        return true
+    }
     // Single traveling liquid glass lens for the central TV apps row (replaces per-tile Material Glass stacking).
     private var lensHost: WeakReference<android.view.ViewGroup>? = null
     private var lensTarget: WeakReference<View>? = null
@@ -898,6 +977,7 @@ internal class GlassLayer(context: Context) : View(context) {
     fun setBlurBitmap(b: Bitmap?) {
         blur = b
         shader = b?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+        invalidateShaderCaches()
         invalidate()
     }
 
@@ -1024,25 +1104,33 @@ internal class GlassLayer(context: Context) : View(context) {
                 if (imageAlpha == drawAlpha) t.prevShader = null // faded in: the old image can go
                 val prev = t.prevShader
                 if (imageAlpha < drawAlpha && prev != null) {
-                    imageBox.set(0f, 0f, t.prevW.toFloat(), t.prevH.toFloat())
-                    matrix.setRectToRect(imageBox, rect, Matrix.ScaleToFit.FILL)
-                    prev.setLocalMatrix(matrix)
+                    if (t.lastPrevRect != rect || t.lastPrevW != t.prevW || t.lastPrevH != t.prevH) {
+                        imageBox.set(0f, 0f, t.prevW.toFloat(), t.prevH.toFloat())
+                        matrix.setRectToRect(imageBox, rect, Matrix.ScaleToFit.FILL)
+                        prev.setLocalMatrix(matrix)
+                        t.lastPrevRect.set(rect)
+                        t.lastPrevW = t.prevW
+                        t.lastPrevH = t.prevH
+                    }
                     lensPaint.shader = prev
                     lensPaint.alpha = clearBaseAlpha(drawAlpha, imageAlpha)
                     c.drawRoundRect(rect, rx, ry, lensPaint)
                 } else if (imageAlpha < drawAlpha) {
-                    matrix.set(sharpBase)
-                    matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-                    sh.setLocalMatrix(matrix)
+                    bindBgShader(sh, rect.centerX(), rect.centerY())
                     lensPaint.shader = sh
                     lensPaint.alpha = clearBaseAlpha(drawAlpha, imageAlpha)
                     c.drawRoundRect(rect, rx, ry, lensPaint)
                 }
                 val imageShader = t.imageShader
                 if (image != null && imageShader != null && imageAlpha > 0) {
-                    imageBox.set(0f, 0f, image.width.toFloat(), image.height.toFloat())
-                    matrix.setRectToRect(imageBox, rect, Matrix.ScaleToFit.FILL)
-                    imageShader.setLocalMatrix(matrix)
+                    if (t.lastImageRect != rect || t.lastImageW != image.width || t.lastImageH != image.height) {
+                        imageBox.set(0f, 0f, image.width.toFloat(), image.height.toFloat())
+                        matrix.setRectToRect(imageBox, rect, Matrix.ScaleToFit.FILL)
+                        imageShader.setLocalMatrix(matrix)
+                        t.lastImageRect.set(rect)
+                        t.lastImageW = image.width
+                        t.lastImageH = image.height
+                    }
                     lensPaint.shader = imageShader
                     lensPaint.alpha = imageAlpha
                     c.drawRoundRect(rect, rx, ry, lensPaint)
@@ -1051,9 +1139,7 @@ internal class GlassLayer(context: Context) : View(context) {
                 light(c, rx, ry, drawAlpha, lit, t.sheen, if (inRowLens) 0.30f else litAmt)
                 if (lit) glint(c, v, rx, ry, drawAlpha)
             } else if (s != null) {
-                matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
-                matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-                s.setLocalMatrix(matrix)
+                bindBgShader(s, rect.centerX(), rect.centerY())
                 paint.alpha = drawAlpha
                 c.drawRoundRect(rect, rx, ry, paint)
                 if (grain) {
@@ -1125,15 +1211,12 @@ internal class GlassLayer(context: Context) : View(context) {
             return false
         }
         val bg = sharpShader ?: backdrop
-        if (bg === sharpShader) {
-            matrix.set(sharpBase)
-            matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-        } else {
-            matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
-            matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-        }
-        bg.setLocalMatrix(matrix)
-        val (bevelDp, extrusionDp) = materialGlassMetrics(minOf(rect.width(), rect.height()) / onePx)
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val rw = rect.width()
+        val rh = rect.height()
+        val bgUpdated = bindBgShader(bg, cx, cy)
+        val (bevelDp, extrusionDp) = materialGlassMetrics(minOf(rw, rh) / onePx)
         val tint = if ((rowFrame || luminousLens) && rowMaterialTint != 0) rowMaterialTint else materialTint
         val f = litAmt.coerceIn(0f, 1f)
         val tr: Float
@@ -1164,24 +1247,76 @@ internal class GlassLayer(context: Context) : View(context) {
             val baseA = (MATERIAL.tintRest + (MATERIAL.tintLit - MATERIAL.tintRest) * f) / 255f
             ta = if (withTint && tint != 0) maxOf(baseA, Color.alpha(tint) / 255f * (0.40f + 0.15f * f)) else 0f
         }
-        rs.setInputShader("background", bg)
-        rs.setFloatUniform("center", rect.centerX(), rect.centerY())
-        rs.setFloatUniform("halfSize", rect.width() / 2f, rect.height() / 2f)
-        rs.setFloatUniform("cornerRadius", minOf(rx, ry))
-        rs.setFloatUniform("tint", tr, tg, tb, ta)
+        val freshShader = lastMatShader !== rs
+        if (freshShader) {
+            rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
+            rs.setFloatUniform("fresnelPower", 1.45f)
+            rs.setFloatUniform("rimSharpness", 4.2f)
+            lastMatShader = rs
+        }
+        // Skia RuntimeShader snapshots child shader matrices on setInputShader, so rebind whenever bg or its matrix changes.
+        if (freshShader || bgUpdated || lastMatBg !== bg) {
+            rs.setInputShader("background", bg)
+            lastMatBg = bg
+        }
+        if (freshShader || lastMatCx != cx || lastMatCy != cy) {
+            rs.setFloatUniform("center", cx, cy)
+            lastMatCx = cx
+            lastMatCy = cy
+        }
+        val hw = rw / 2f
+        val hh = rh / 2f
+        if (freshShader || lastMatHw != hw || lastMatHh != hh) {
+            rs.setFloatUniform("halfSize", hw, hh)
+            lastMatHw = hw
+            lastMatHh = hh
+        }
+        val cr = minOf(rx, ry)
+        if (freshShader || lastMatRadius != cr) {
+            rs.setFloatUniform("cornerRadius", cr)
+            lastMatRadius = cr
+        }
+        if (freshShader || lastMatTr != tr || lastMatTg != tg || lastMatTb != tb || lastMatTa != ta) {
+            rs.setFloatUniform("tint", tr, tg, tb, ta)
+            lastMatTr = tr
+            lastMatTg = tg
+            lastMatTb = tb
+            lastMatTa = ta
+        }
         val sAmt = sweepAmt.coerceIn(0f, 1f)
         val useAberration = quality == GlassQuality.HIGH
         val rowStrength = if (quality == GlassQuality.FLUID) 20f else 28f
-        rs.setFloatUniform("bevelWidth", bevelDp * onePx)
-        rs.setFloatUniform("extrusion", extrusionDp * onePx)
-        rs.setFloatUniform("strength", (if (rowFrame) rowStrength else 28f + 12f * f + 10f * sAmt) * onePx)
-        rs.setFloatUniform("aberration", if (useAberration) (if (rowFrame) 5.5f else 6f + 3f * f + 3.5f * sAmt) * onePx else 0f)
-        rs.setFloatUniform("lightAngle", Math.toRadians(45.0).toFloat())
-        rs.setFloatUniform("fresnelPower", 1.45f)
-        rs.setFloatUniform("rimSharpness", 4.2f)
-        rs.setFloatUniform("rimStrength", if (rowFrame) 0.88f else 0.90f + 0.35f * f + 0.28f * sAmt)
-        rs.setFloatUniform("rimFloor", if (rowFrame) 0.26f else 0.24f + 0.14f * f)
-        materialPaint.shader = rs
+        val bevelPx = bevelDp * onePx
+        val extrusionPx = extrusionDp * onePx
+        val strengthPx = (if (rowFrame) rowStrength else 28f + 12f * f + 10f * sAmt) * onePx
+        val aberrationPx = if (useAberration) (if (rowFrame) 5.5f else 6f + 3f * f + 3.5f * sAmt) * onePx else 0f
+        val rimStrength = if (rowFrame) 0.88f else 0.90f + 0.35f * f + 0.28f * sAmt
+        val rimFloor = if (rowFrame) 0.26f else 0.24f + 0.14f * f
+        if (freshShader || lastMatBevel != bevelPx) {
+            rs.setFloatUniform("bevelWidth", bevelPx)
+            lastMatBevel = bevelPx
+        }
+        if (freshShader || lastMatExtrusion != extrusionPx) {
+            rs.setFloatUniform("extrusion", extrusionPx)
+            lastMatExtrusion = extrusionPx
+        }
+        if (freshShader || lastMatStrength != strengthPx) {
+            rs.setFloatUniform("strength", strengthPx)
+            lastMatStrength = strengthPx
+        }
+        if (freshShader || lastMatAberration != aberrationPx) {
+            rs.setFloatUniform("aberration", aberrationPx)
+            lastMatAberration = aberrationPx
+        }
+        if (freshShader || lastMatRimStrength != rimStrength) {
+            rs.setFloatUniform("rimStrength", rimStrength)
+            lastMatRimStrength = rimStrength
+        }
+        if (freshShader || lastMatRimFloor != rimFloor) {
+            rs.setFloatUniform("rimFloor", rimFloor)
+            lastMatRimFloor = rimFloor
+        }
+        if (materialPaint.shader !== rs) materialPaint.shader = rs
         materialPaint.alpha = alpha
         c.drawRoundRect(rect, rx, ry, materialPaint)
         return true
@@ -1217,16 +1352,12 @@ internal class GlassLayer(context: Context) : View(context) {
         if (!usedShader) {
             val sh = sharpShader
             if (sh != null) {
-                matrix.set(sharpBase)
-                matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-                sh.setLocalMatrix(matrix)
+                bindBgShader(sh, rect.centerX(), rect.centerY())
                 lensPaint.shader = sh
                 lensPaint.alpha = a
                 c.drawRoundRect(rect, crx, cry, lensPaint)
             } else {
-                matrix.setScale(width.toFloat() / GLASS_W, height.toFloat() / GLASS_H)
-                matrix.postScale(lens, lens, rect.centerX(), rect.centerY())
-                backdrop.setLocalMatrix(matrix)
+                bindBgShader(backdrop, rect.centerX(), rect.centerY())
                 paint.shader = backdrop
                 paint.alpha = a
                 c.drawRoundRect(rect, crx, cry, paint)
@@ -1242,9 +1373,17 @@ internal class GlassLayer(context: Context) : View(context) {
         if (drawSweepSheen && lensSweepAmt > 0.01f) {
             val band = rect.width() * 0.58f
             val p = if (lensSweepDir >= 0f) lensSweepProgress else 1f - lensSweepProgress
-            unit.setScale(band, rect.height())
-            unit.postTranslate(rect.left - band + p * (rect.width() + band), rect.top)
-            lensSweepPaint.shader.setLocalMatrix(unit)
+            val sweepLeft = rect.left - band + p * (rect.width() + band)
+            val rh = rect.height()
+            if (lastSweepBand != band || lastSweepH != rh || lastSweepLeft != sweepLeft || lastSweepTop != rect.top) {
+                unit.setScale(band, rh)
+                unit.postTranslate(sweepLeft, rect.top)
+                lensSweepPaint.shader.setLocalMatrix(unit)
+                lastSweepBand = band
+                lastSweepH = rh
+                lastSweepLeft = sweepLeft
+                lastSweepTop = rect.top
+            }
             lensSweepPaint.alpha = (0x88 * lensSweepAmt * a / 255f).toInt().coerceIn(0, 255)
             c.drawRoundRect(rect, crx, cry, lensSweepPaint)
         }
@@ -1254,11 +1393,17 @@ internal class GlassLayer(context: Context) : View(context) {
 
     /** The light on the pane: the sheen on its top half, brighter on the focused tile. */
     private fun light(c: Canvas, rx: Float, ry: Float, alpha: Int, lit: Boolean, sheen: Boolean, litAmt: Float = if (lit) 1f else 0f) {
-        if (rect.height() <= 0f || rect.width() <= 0f) return
-        unit.setScale(1f, rect.height())
-        unit.postTranslate(0f, rect.top)
+        val rw = rect.width()
+        val rh = rect.height()
+        if (rh <= 0f || rw <= 0f) return
         if (sheen) {
-            sheenPaint.shader.setLocalMatrix(unit)
+            if (lastSheenH != rh || lastSheenTop != rect.top) {
+                unit.setScale(1f, rh)
+                unit.postTranslate(0f, rect.top)
+                sheenPaint.shader.setLocalMatrix(unit)
+                lastSheenH = rh
+                lastSheenTop = rect.top
+            }
             sheenPaint.alpha = (if (lit) alpha else alpha * 3 / 4) / (if (sharpShader != null) 2 else 1) // Clear: its rims show the light, a full sheen hazes it
             c.drawRoundRect(rect, rx, ry, sheenPaint)
         }
@@ -1269,19 +1414,39 @@ internal class GlassLayer(context: Context) : View(context) {
             val f = litAmt.coerceIn(0f, 1f)
             bevelCoolPaint.alpha = ((0x80 + (0xCC - 0x80) * f) * alpha / 255).toInt()
             bevelWarmPaint.alpha = ((0x66 + (0xB3 - 0x66) * f) * alpha / 255).toInt()
-            unit.setScale(rect.width(), rect.height())
-            unit.postTranslate(rect.left, rect.top)
+            if (lastBevelL != rect.left || lastBevelT != rect.top || lastBevelW != rw || lastBevelH != rh) {
+                unit.setScale(rw, rh)
+                unit.postTranslate(rect.left, rect.top)
+                bevelCoolPaint.shader.setLocalMatrix(unit)
+                bevelWarmPaint.shader.setLocalMatrix(unit)
+                lastBevelL = rect.left
+                lastBevelT = rect.top
+                lastBevelW = rw
+                lastBevelH = rh
+            }
             val h = bevelCoolPaint.strokeWidth / 2f
             rect.inset(h, h)
             val crx = maxOf(0f, rx - h)
             val cry = maxOf(0f, ry - h)
-            bevelCoolPaint.shader.setLocalMatrix(unit)
-            bevelWarmPaint.shader.setLocalMatrix(unit)
             c.drawRoundRect(rect, crx, cry, bevelCoolPaint)
             c.drawRoundRect(rect, crx, cry, bevelWarmPaint)
             rect.inset(-h, -h)
         } else {
-            rims(c, rect, rx, ry, unit, edgePaint, shadePaint)
+            if (lastRimH != rh || lastRimTop != rect.top) {
+                unit.setScale(1f, rh)
+                unit.postTranslate(0f, rect.top)
+                edgePaint.shader.setLocalMatrix(unit)
+                shadePaint.shader.setLocalMatrix(unit)
+                lastRimH = rh
+                lastRimTop = rect.top
+            }
+            val h = edgePaint.strokeWidth / 2
+            rect.inset(h, h)
+            val crx = maxOf(0f, rx - h)
+            val cry = maxOf(0f, ry - h)
+            c.drawRoundRect(rect, crx, cry, edgePaint)
+            c.drawRoundRect(rect, crx, cry, shadePaint)
+            rect.inset(-h, -h)
         }
     }
 
@@ -1303,9 +1468,14 @@ internal class GlassLayer(context: Context) : View(context) {
         if (!animOn) return
         val t = glintAt(now - glintSince) ?: return
         val band = rect.width() * 0.35f
-        unit.setScale(band, 1f)
-        unit.postTranslate(rect.left - band + (if (glintRight) t else 1 - t) * (rect.width() + band), 0f)
-        glintPaint.shader.setLocalMatrix(unit)
+        val tx = rect.left - band + (if (glintRight) t else 1 - t) * (rect.width() + band)
+        if (lastGlintBand != band || lastGlintTx != tx) {
+            unit.setScale(band, 1f)
+            unit.postTranslate(tx, 0f)
+            glintPaint.shader.setLocalMatrix(unit)
+            lastGlintBand = band
+            lastGlintTx = tx
+        }
         glintPaint.alpha = (GLINT_PEAK * kotlin.math.sin(Math.PI * t) * alpha / 255).toInt()
         c.save()
         c.clipRect(rect.left, rect.top, rect.right, rect.top + rect.height() / 3)

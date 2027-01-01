@@ -1,5 +1,6 @@
 package dev.plume.wallpaper
 
+import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -7,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.media.ExifInterface
+import android.net.Uri
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
@@ -228,6 +230,35 @@ internal fun importWallpaper(src: File, dir: File): File? {
     file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 85, it) }
     out.recycle()
     return file
+}
+
+/** Saves an image from a content URI (share intent or device picker) into [dir]. Returns null if unreadable or invalid. */
+internal fun importWallpaperUri(resolver: ContentResolver, uri: Uri, dir: File): File? {
+    val mime = resolver.getType(uri)
+    if (mime != null && !mime.startsWith("image/")) return null
+    var out: Bitmap? = null
+    var file: File? = null
+    return try {
+        out = fitWallpaper { resolver.openInputStream(uri) ?: throw IOException("cannot open $uri") } ?: return null
+        if (!dir.exists() && !dir.mkdirs()) return null
+        file = freeName(dir, "Photo", "jpg")
+        file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        file
+    } catch (_: IOException) {
+        file?.delete()
+        null
+    } catch (_: SecurityException) {
+        file?.delete()
+        null
+    } catch (_: IllegalArgumentException) {
+        file?.delete()
+        null
+    } catch (_: OutOfMemoryError) {
+        file?.delete()
+        null
+    } finally {
+        out?.recycle()
+    }
 }
 
 internal fun importVideoWallpaper(src: File, dir: File): File? {

@@ -1,6 +1,8 @@
 package dev.plume.wallpaper
 
 import dev.plume.screensaver.aerialScreensaverOn
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -78,6 +80,7 @@ import dev.plume.MainActivity.Companion.FETCH_OK
 import dev.plume.MainActivity.Companion.SHOW_MAX
 import dev.plume.MainActivity.Companion.READ_PHOTOS
 import dev.plume.MainActivity.Companion.MEDIA_REQUEST
+import dev.plume.MainActivity.Companion.PICK_WALLPAPER_REQUEST
 import dev.plume.settings.wallpaperThumb
 import dev.plume.settings.icon
 import dev.plume.settings.panelFocus
@@ -193,6 +196,7 @@ internal fun MainActivity.pickAutomaticWallpaper(forDark: Boolean, focusOn: Stri
 internal fun MainActivity.pickMyPhotos(forDark: Boolean, focusOn: String? = null) {
     val rows = listOf(
         page(getString(R.string.wall_tv_photos)) { browsePhotoFolders(forDark) },
+        page(getString(R.string.pick_local_image)) { launchLocalImagePicker(forDark) },
         page(getString(R.string.my_uploads)) { pickUploads(forDark) },
         page(getString(R.string.add_from_phone)) {
             uploadWallpaper(forDark, applyPhoto = false) { pickUploads(forDark, getString(R.string.add_from_phone)) }
@@ -200,12 +204,28 @@ internal fun MainActivity.pickMyPhotos(forDark: Boolean, focusOn: String? = null
     )
     val styles = listOf(
         RowStyle(icon = R.drawable.ms_folder, sub = getString(R.string.wall_tv_photos_detail)),
+        RowStyle(icon = R.drawable.ms_landscape, sub = getString(R.string.pick_local_image_detail)),
         RowStyle(icon = R.drawable.ms_photo_library, sub = getString(R.string.help_my_uploads)),
         RowStyle(icon = R.drawable.ms_add_photo_alternate, sub = getString(R.string.wall_phone_detail)),
     )
     showPage(getString(R.string.wall_my_photos), rows, focus = rows.indexOfFirst { it.first == focusOn },
         styles = styles, crumb = getString(R.string.wallpaper)) {
         pickWallpaper(forDark, getString(R.string.wall_my_photos))
+    }
+}
+
+internal fun MainActivity.launchLocalImagePicker(forDark: Boolean) {
+    pickWallpaperForDark = forDark
+    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "image/*"
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        @Suppress("DEPRECATION")
+        startActivityForResult(picker, PICK_WALLPAPER_REQUEST)
+    } catch (_: ActivityNotFoundException) {
+        toast(getString(R.string.pick_local_image_unavailable), long = true)
     }
 }
 

@@ -51,6 +51,7 @@ import dev.plume.ui.dp
 import dev.plume.ui.fittingLabel
 import dev.plume.ui.initialGlassQuality
 import dev.plume.ui.materialPressedCornerDp
+import dev.plume.ui.runTween
 import dev.plume.wallpaper.glassActive
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -120,10 +121,12 @@ internal fun MainActivity.bannerTile(a: App, art: Drawable? = null, isPackArt: B
         col.addOnLayoutChangeListener(onLayout)
     }
     style(col, dp(look.shape.tileRadius), card = false, lift = partLift(look.focus.lift, BANNER_LIFT), rise = !homeApps.iconColumn()) { focused ->
-        if (!grey) dim.animate().alpha(if (focused) 0f else look.bannerDim).setDuration(look.focus.duration).start()
+        val animOn = homeApps.animationsAllowed()
+        val force = homeApps.forceAnimationsOn()
+        if (!grey) dim.runTween(animOn, force, look.focus.duration, alpha = if (focused) 0f else look.bannerDim)
         if (!grey) return@style
         pic.colorFilter = if (focused) null else GREYSCALE
-        pic.animate().alpha(if (focused) 1f else rest).setDuration(look.focus.duration).start()
+        pic.runTween(animOn, force, look.focus.duration, alpha = if (focused) 1f else rest)
     }
     return col
 }
@@ -234,7 +237,7 @@ internal fun MainActivity.iconRow(a: App, size: Int, named: Boolean): View {
     }
     style(line, radius, card = false, sheen = false, shadow = false) { focused ->
         tile.background = if (focused) lit else rest
-        if (dark) mark?.animate()?.alpha(if (focused) 1f else 0.8f)?.setDuration(look.focus.duration)?.start()
+        if (dark) mark?.runTween(homeApps.animationsAllowed(), homeApps.forceAnimationsOn(), look.focus.duration, alpha = if (focused) 1f else 0.8f)
         if (glassActive()) glass.kick(260) // the line's lift moves its frosted tile
         homeApps.paintRow(line)
         name?.setActive(focused && !homeApps.editing) // a name too wide for its line scrolls while selected, not while moving
@@ -272,8 +275,10 @@ internal fun MainActivity.tile(label: String?, icon: Drawable, mono: Boolean, ta
     style(col, dp(look.shape.tileRadius), card = true) { focused ->
         text?.setActive(focused) // a name too wide for the tile scrolls while it is selected
         if (!dark) return@style
-        img.animate().alpha(if (focused) 1f else restLogo).setDuration(look.focus.duration).start()
-        text?.animate()?.alpha(if (focused) 1f else restText)?.setDuration(look.focus.duration)?.start()
+        val animOn = homeApps.animationsAllowed()
+        val force = homeApps.forceAnimationsOn()
+        img.runTween(animOn, force, look.focus.duration, alpha = if (focused) 1f else restLogo)
+        text?.runTween(animOn, force, look.focus.duration, alpha = if (focused) 1f else restText)
     }
     if (text == null) {
         // Icons share one height. Wordmarks sit in a square viewport, so fit them by width instead
@@ -519,11 +524,16 @@ internal fun MainActivity.style(v: View, radius: Int, card: Boolean, lift: Float
             glass.releaseRowLens(parent)
         }
         val grow = if (focused) focusGrow(lift, dp(look.space.gridGap).toFloat(), v.width.toFloat(), dp(BLEED_SIDE).toFloat()) else 1f
-        v.animate()
-            .scaleX(grow).scaleY(grow)
-            .translationY(if (focused && rise) -focusRise(v.height.toFloat(), grow, dp(CLASSIC_RISE).toFloat(), look.focus.rise, dp(top).toFloat()) else 0f)
-            .translationZ(if (focused && shadow) dp(14).toFloat() else 0f)
-            .setDuration(look.focus.duration).setInterpolator(DECELERATE).start()
+        v.runTween(
+            animate = homeApps.animationsAllowed(),
+            force = homeApps.forceAnimationsOn(),
+            durationMs = look.focus.duration,
+            interpolator = DECELERATE,
+            scaleX = grow,
+            scaleY = grow,
+            translationY = if (focused && rise) -focusRise(v.height.toFloat(), grow, dp(CLASSIC_RISE).toFloat(), look.focus.rise, dp(top).toFloat()) else 0f,
+            translationZ = if (focused && shadow) dp(14).toFloat() else 0f,
+        )
     }
 
     // Drive full-bump spring presses on touch/DPAD without intercepting clicks or navigation.
@@ -757,7 +767,7 @@ private class RowMotionDriver(private val activity: MainActivity, parent: ViewGr
             if (rowLens) {
                 val launch = pendingLaunch
                 val launchElapsed = if (launch != null) SystemClock.uptimeMillis() - pendingLaunchAtMs else 0L
-                val launchReady = launch != null && (!animOn || (lensPress.value >= 0.85f && launchElapsed >= 250L) || launchElapsed >= 360L)
+                val launchReady = launch != null && (!animOn || (lensPress.value >= 0.85f && launchElapsed >= 140L) || launchElapsed >= 200L)
                 if (launchReady) {
                     pendingLaunch = null
                     pendingLaunchAtMs = 0L

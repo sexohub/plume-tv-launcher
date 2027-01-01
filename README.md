@@ -17,10 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aradhyas8/Plume_Launcher/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aradhyas8/Plume_Launcher?label=release"></a>
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84">
-  <img alt="APK size" src="https://img.shields.io/badge/APK-0.6%20MB-blue">
-  <a href="https://github.com/aradhyas8/Plume_Launcher/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/aradhyas8/Plume_Launcher/total"></a>
+  <img alt="Default wallpapers" src="https://img.shields.io/badge/4K%20Wallpapers-3%20bundled-blue">
   <a href="LICENSE"><img alt="GPL-3.0 License" src="https://img.shields.io/github/license/aradhyas8/Plume_Launcher"></a>
 </p>
 
@@ -28,19 +26,20 @@
   <a href="https://plumelauncher.xyz/"><img src=".github/readme/home-dunes-dark-frosted.webp" alt="Plume home screen with Sossusvlei Dunes wallpaper, dark theme and frosted glass tiles" width="100%"></a>
 </p>
 
-<p align="center"><em>Sossusvlei Dunes · Dark theme · Frosted glass</em></p>
+<p align="center"><em>Customized fork of <a href="https://github.com/aradhyas8/Plume_Launcher">aradhyas8/Plume_Launcher</a> · Material Glass · 4K default wallpapers</em></p>
 
-Plume keeps the useful parts of TV — your apps and Continue Watching — without sponsored rows, accounts, or tracking.
+Plume keeps the useful parts of TV — your apps and Continue Watching — without sponsored rows, accounts, or tracking. This fork adds **Material Glass** (AGSL refraction, smoked high-contrast main-row icons, traveling focus lens, adaptive quality tiers, and an optional **Always animate** toggle) and bundles three offline 4K wallpapers.
 
 ## Features
 
-- **Glass design.** Tiles, cards, and settings in Clear, Frosted, or solid finishes. The selected tile rises, and text and icons adapt to any wallpaper.
-- **Wallpapers and screensavers.** 250+ Apple, Amazon, and NASA scenes for wallpaper or screensaver, Bing's daily photo, your own photos or video, and a Gallery screensaver. Scenes download only when chosen.
+- **Material Glass design.** Default smoked **Material Glass** with beveled AGSL refraction, subtle chromatic aberration, and directional Fresnel rim lighting on Android 13+ (smooth Canvas fallback on Android 8–12), plus **Frosted**, **Clear**, and solid finishes. Main-row icons keep crisp legibility over busy wallpapers, with automatic light/dark ink adaptation (including `Glass=Off` in Light mode).
+- **Fluid motion & accessibility.** Spring-driven traveling lens with directional glint and sibling wake, adaptive quality tiers persisted only when changed, and an optional **Always animate** (`force_app_anim`) override in *Settings → Style*. When both system animations and **Always animate** are off, transitions snap cleanly without extra frames or glint redraws.
+- **Wallpapers and screensavers.** Ships with 3 offline 4K `.webp` wallpapers (`Alpine Dusk` default, `Aftermath`, `Game Night`). The `wallpapers/` folder is cleared for custom downloadable `.webp` packs (see [`wallpapers/README.md`](wallpapers/README.md)). Also supports 255 Apple, Amazon, and NASA video scenes (up to 1080p), Bing's daily photo (1080p), local photo/video uploads, and optional TMDB artwork. Still wallpapers render in native 4K on supported TVs with automatic 1080p fallback.
 - **Continue Watching.** Watch Next plus app channels such as Stremio and Nuvio, shown mixed, by title, or per channel.
 - **Cue and Recent apps.** Music, timers, alerts, rain, live scores, and optional alerts over other apps, plus up to 12 recent apps with optional previews on Android 11+.
 - **Apps, your way.** Three tile sizes, monochrome, colour, or banner styles, icon packs, custom pictures, reorder/hide/sort, and PIN lock.
 - **Home and remote.** Home button support where available, remappable keys, HDMI inputs from the top bar, and hold Home for the Google TV dashboard.
-- **Small and self-updating.** About 0.6 MB, no third-party libraries, and updates from GitHub.
+- **Lightweight and self-contained.** No third-party runtime dependencies, clean Android build via Gradle / GitHub Actions.
 
 ## Install
 
@@ -91,10 +90,10 @@ The APK is written to `app/build/outputs/apk/release/`. Without a `keystore.prop
 
 ## Credits
 
-Full attribution for screensaver paintings, the wallpaper pack, Aerial Views/NASA scenes, app logos, icons, and the clock font is in [CREDITS.md](CREDITS.md).
+Based on [Plume Launcher](https://github.com/aradhyas8/Plume_Launcher) by [@aradhyas8](https://github.com/aradhyas8). Full attribution for screensaver paintings, Aerial Views/NASA scenes, app logos, icons, and the clock font is in [CREDITS.md](CREDITS.md).
 
 ## License
 
-Copyright (C) 2026 aradhyas8
+Copyright (C) 2026 aradhyas8 and contributors
 
 Plume Launcher is free software, released under the [GNU General Public License v3.0](LICENSE). Any distributed version, modified or not, must also be released under GPL-3.0 with its full source code.

@@ -15,6 +15,7 @@ import dev.plume.MainActivity
 import dev.plume.R
 import dev.plume.ui.decode
 import dev.plume.home.fitInk
+import dev.plume.home.previewRowMaterialTint
 import dev.plume.home.style
 import dev.plume.home.wantDark
 import dev.plume.ui.Backdrop
@@ -169,6 +170,7 @@ internal fun MainActivity.applyGlass() {
     glass.shade = activeGlass?.shade ?: 0
     glass.material = activeGlass == MATERIAL
     glass.materialTint = look.glass.tile(lit = false)
+    if (glass.rowMaterialTint == 0 && wpThumb != null) glass.rowMaterialTint = previewRowMaterialTint(wpThumb, appsInk)
     val am = getSystemService(ActivityManager::class.java)
     val savedQuality = prefs.getInt("glass_quality_tier", -1).takeIf { it in 0..2 }
     glass.quality = initialGlassQuality(am?.isLowRamDevice == true, am?.memoryClass ?: 192, Build.VERSION.SDK_INT, savedQuality)
@@ -344,7 +346,10 @@ internal fun MainActivity.loadWallpaper(decodedUpload: Bitmap? = null) {
             wpThumb = thumb
             wpFrames = listOfNotNull(thumb)
             // The glass is tinted with the wallpaper's mean colour; kept, so the next start has it before the picture.
-            thumb?.let { t -> prefs.edit().putInt("glass_hue", meanColour(IntArray(t.width * t.height).also { t.getPixels(it, 0, t.width, 0, 0, t.width, t.height) })).apply() }
+            thumb?.let { t ->
+                prefs.edit().putInt("glass_hue", meanColour(IntArray(t.width * t.height).also { t.getPixels(it, 0, t.width, 0, 0, t.width, t.height) })).apply()
+                glass.rowMaterialTint = previewRowMaterialTint(t, appsInk)
+            }
             if (wantDark() != dark && !wallpaperPickerOpen()) return@post if (!recreating && !isFinishing && !isDestroyed) {
                 recreating = true
                 dev.plume.settings.cancelPanelMotion(this)

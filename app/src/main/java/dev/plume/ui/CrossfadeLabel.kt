@@ -21,7 +21,9 @@ class CrossfadeLabel @JvmOverloads constructor(context: Context, attrs: Attribut
     private var dx = 0f
     private var dy = 0f
     private var animator: ValueAnimator? = null
+    private val clockAnimator = ClockTween(this)
     private val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    var forceAnimations = false
 
     /** [offsetX] and [offsetY] (px) say where the new text comes from: +x from the right, +y from below. */
     fun change(next: CharSequence, duration: Long, delay: Long = 0, offsetX: Float = 0f, offsetY: Float = 0f) {
@@ -29,7 +31,8 @@ class CrossfadeLabel @JvmOverloads constructor(context: Context, attrs: Attribut
             text = next // focus can change the spans without restarting the content transition
             return
         }
-        val before = if (duration > 0 && isShown && width > 0 && height > 0 && ValueAnimator.areAnimatorsEnabled()) {
+        val animOn = forceAnimations || ValueAnimator.areAnimatorsEnabled()
+        val before = if (duration > 0 && isShown && width > 0 && height > 0 && animOn) {
             try {
                 Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
                     val canvas = Canvas(it)
@@ -39,26 +42,39 @@ class CrossfadeLabel @JvmOverloads constructor(context: Context, attrs: Attribut
             } catch (_: OutOfMemoryError) { null }
         } else null
         animator?.cancel()
+        clockAnimator.cancel()
         previous = before
         text = next
         if (before == null) { blend = 1f; invalidate(); return }
         dx = offsetX
         dy = offsetY
         blend = 0f
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            this.duration = duration
-            startDelay = delay
-            interpolator = EASE
-            addUpdateListener { blend = it.animatedValue as Float; invalidate() }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    previous = null
-                    blend = 1f
-                    animator = null
-                    invalidate()
-                }
-            })
-            start()
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                this.duration = duration
+                startDelay = delay
+                interpolator = EASE
+                addUpdateListener { blend = it.animatedValue as Float; invalidate() }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        previous = null
+                        blend = 1f
+                        animator = null
+                        invalidate()
+                    }
+                })
+                start()
+            }
+        } else {
+            clockAnimator.start(
+                from = 0f,
+                to = 1f,
+                durationMs = duration,
+                startDelayMs = delay,
+                interpolator = EASE,
+                onUpdate = { blend = it; invalidate() },
+                onEnd = { previous = null; blend = 1f; invalidate() },
+            )
         }
     }
 
@@ -68,20 +84,34 @@ class CrossfadeLabel @JvmOverloads constructor(context: Context, attrs: Attribut
     var chipColor = 0x40FFFFFF
     private var chipW = 0f
     private var chipMove: ValueAnimator? = null
+    private val clockChipMove = ClockTween(this)
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        val wasMoving = chipMove != null || clockChipMove.isRunning
         chipMove?.cancel()
-        val from = if (chipMove != null) chipW else oldw.toFloat()
-        if (oldw == 0 || !isShown || !ValueAnimator.areAnimatorsEnabled()) { chipW = w.toFloat(); return }
+        clockChipMove.cancel()
+        val from = if (wasMoving) chipW else oldw.toFloat()
+        val animOn = forceAnimations || ValueAnimator.areAnimatorsEnabled()
+        if (oldw == 0 || !isShown || !animOn) { chipW = w.toFloat(); return }
         // The parent does not clip this view, so a shrinking chip can draw past the new width until it lands.
-        chipMove = ValueAnimator.ofFloat(from, w.toFloat()).apply {
-            duration = 260
-            interpolator = EASE
-            addUpdateListener { chipW = it.animatedValue as Float; invalidate() }
-            addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(animation: Animator) { chipMove = null } })
-            start()
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            chipMove = ValueAnimator.ofFloat(from, w.toFloat()).apply {
+                duration = 260
+                interpolator = EASE
+                addUpdateListener { chipW = it.animatedValue as Float; invalidate() }
+                addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(animation: Animator) { chipMove = null } })
+                start()
+            }
+        } else {
+            clockChipMove.start(
+                from = from,
+                to = w.toFloat(),
+                durationMs = 260,
+                interpolator = EASE,
+                onUpdate = { chipW = it; invalidate() },
+            )
         }
     }
 
@@ -110,7 +140,9 @@ class CrossfadeLabel @JvmOverloads constructor(context: Context, attrs: Attribut
 
     override fun onDetachedFromWindow() {
         animator?.cancel()
+        clockAnimator.cancel()
         chipMove?.cancel()
+        clockChipMove.cancel()
         previous = null
         super.onDetachedFromWindow()
     }

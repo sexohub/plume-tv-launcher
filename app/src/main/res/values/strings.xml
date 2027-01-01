@@ -501,4 +501,9 @@
     <string name="wall_tv_photos_detail">Browse folders or make a slideshow</string>
     <string name="wall_phone_detail">Scan a QR code to send photos or videos</string>
     <string name="wall_open_folder_hint">Press OK to open the folder.</string>
+    <string name="pick_local_image">Choose image from device</string>
+    <string name="pick_local_image_detail">Pick a photo stored on this TV or USB drive</string>
+    <string name="pick_local_image_unavailable">No file picker is available on this TV. Use Add from phone or share an image to Plume.</string>
+    <string name="wallpaper_import_failed">Could not use that image as a wallpaper.</string>
+    <string name="wallpaper_set_done">Wallpaper updated.</string>
 </resources>

@@ -52,7 +52,9 @@ import dev.plume.ui.FittingLabel
 import dev.plume.ui.MATERIAL
 import dev.plume.ui.SnapScrollView
 import dev.plume.ui.ancestor
+import dev.plume.ui.cancelTween
 import dev.plume.ui.dp
+import dev.plume.ui.runTween
 import dev.plume.wallpaper.glassActive
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -765,6 +767,7 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             glass.forceAnimations = force
             (layout.appScroll as? SnapScrollView)?.forceAnimations = force
             (homeCards.host?.parent as? SnapScrollView)?.forceAnimations = force
+            layout.watchTitle?.forceAnimations = force
         }
     }
 
@@ -774,7 +777,8 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
      */
     internal fun settleRow(tile: View, row: ViewGroup) {
         with(a) {
-            row.animate().cancel()
+            row.cancelTween()
+            val animOn = animationsAllowed()
             val at = Rect(0, 0, tile.width, tile.height)
             row.offsetDescendantRectToMyCoords(tile, at) // the tile's place in the row, whatever sits between them
             var pivot = at.exactCenterX()
@@ -782,11 +786,26 @@ class AppRow(private val a: MainActivity, internal val host: ViewGroup?, private
             if (scroll != null && (at.left < scroll.scrollX || at.right > scroll.scrollX + scroll.width)) pivot = scroll.scrollX + scroll.width / 2f
             row.pivotX = pivot
             row.pivotY = at.exactCenterY()
+            if (!animOn) {
+                row.scaleX = 1f
+                row.scaleY = 1f
+                row.alpha = 1f
+                return
+            }
             row.scaleX = 1.12f
             row.scaleY = 1.12f
             row.alpha = 0.4f
             // A moment late: the app's own window is still fading out over us for the first part.
-            row.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(90).setDuration(420).setInterpolator(DECELERATE).start()
+            row.runTween(
+                animate = true,
+                force = forceAnimationsOn(),
+                durationMs = 420L,
+                startDelayMs = 90L,
+                interpolator = DECELERATE,
+                scaleX = 1f,
+                scaleY = 1f,
+                alpha = 1f,
+            )
             // The row scales and fades with no layout and no focus change: the frost must redraw as it settles.
             glass.kick(600)
         }

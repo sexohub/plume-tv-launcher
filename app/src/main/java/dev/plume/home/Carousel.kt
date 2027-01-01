@@ -26,7 +26,9 @@ import dev.plume.MainActivity.Companion.CARDS_AHEAD
 import dev.plume.MainActivity.Companion.DECELERATE
 import dev.plume.R
 import dev.plume.ui.SnapScrollView
+import dev.plume.ui.ClockTween
 import dev.plume.ui.dp
+import dev.plume.ui.runTween
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -107,8 +109,10 @@ internal class Carousel(private val a: MainActivity, private val row: WatchRow, 
     private val gap get() = a.dp(a.look.space.gridGap)
     private val block = scroll.parent as LinearLayout
     internal val dots = Dots(a)
+    private val carouselEase = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val clockAnim = ClockTween(host)
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-        interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+        interpolator = carouselEase
         addUpdateListener { at = it.animatedValue as Float; apply() }
         // Not after a cancel: a new press took over from where the motion was and settles itself.
         addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -170,24 +174,38 @@ internal class Carousel(private val a: MainActivity, private val row: WatchRow, 
 
     /** Moves the selection to [i]; a press during the motion turns it from where it is now (no second animator). */
     internal fun select(i: Int) {
-        if (i == selected && !anim.isRunning && at == i.toFloat()) return
-        val running = anim.isRunning
+        val running = anim.isRunning || clockAnim.isRunning
+        if (i == selected && !running && at == i.toFloat()) return
         selected = i
         anim.cancel()
-        if (!ValueAnimator.areAnimatorsEnabled() || !host.isLaidOut) { at = i.toFloat(); settle(); return }
+        clockAnim.cancel()
+        if (!a.homeApps.animationsAllowed() || !host.isLaidOut) { at = i.toFloat(); settle(); return }
         // One layout now, none while it moves: every panel that will be wider than narrow on the way is laid out wide,
         // and the motion only moves and clips them (DESIGN-SYSTEM §12).
         val from = floor(minOf(at, i.toFloat())).toInt()
         val to = maxOf(kotlin.math.ceil(at).toInt(), i)
         for (k in 0 until host.childCount) layOut(host.getChildAt(k), if (k in from..to) sizes.wide else panelWidth(k, at, sizes))
-        anim.duration = if (running) RETARGET_MS else EXPAND_MS
-        anim.setFloatValues(at, i.toFloat())
-        anim.start()
+        val dur = if (running) RETARGET_MS else EXPAND_MS
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            anim.duration = dur
+            anim.setFloatValues(at, i.toFloat())
+            anim.start()
+        } else {
+            clockAnim.start(
+                from = at,
+                to = i.toFloat(),
+                durationMs = dur,
+                interpolator = carouselEase,
+                onUpdate = { at = it; apply() },
+                onEnd = { if (at == selected.toFloat()) settle() },
+            )
+        }
     }
 
     /** After the row was rebuilt: keep the selection where the list allows it, without motion. */
     internal fun reset() {
         anim.cancel()
+        clockAnim.cancel()
         selected = selected.coerceIn(0, maxOf(0, row.watchList.size - 1))
         at = selected.toFloat()
         row.addCardsTo(selected)
@@ -275,7 +293,7 @@ internal class Carousel(private val a: MainActivity, private val row: WatchRow, 
                 // Capped like the tiles' growth at the wide width it shows when focused: never past the gap or the focus room.
                 val lift = if (focused) focusGrow(look.focus.lift.coerceAtMost(1.05f), gap.toFloat(), sizes.wide.toFloat(),
                     minOf(scroll.paddingLeft, scroll.paddingRight).toFloat()) else 1f
-                col.animate().scaleX(lift).scaleY(lift).setDuration(look.focus.duration).setInterpolator(DECELERATE).start()
+                col.runTween(homeApps.animationsAllowed(), homeApps.forceAnimationsOn(), look.focus.duration, interpolator = DECELERATE, scaleX = lift, scaleY = lift)
                 title.isSelected = focused
                 title.ellipsize = if (focused) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
                 if (focused) {

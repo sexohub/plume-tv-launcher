@@ -57,12 +57,7 @@ internal fun MainActivity.fitInk() {
     val apps = listOfNotNull(layout.appsTitle) + names
     // Measured over the whole row, so the On focus name keeps one colour as it moves from tile to tile.
     appsInk = inkBehind(apps + listOfNotNull(layout.appScroll))
-    val rowBand = layout.appScroll?.takeIf { it.isShown && it.width > 0 } ?: homeApps.host
-    val bandHue = rowBand?.let { bandHueBehind(it) }
-    glass.rowMaterialTint = if (bandHue != null) {
-        val rowDark = Color.luminance(appsInk) > 0.5f
-        glassHue(bandHue, rowDark, if (rowDark) 0x66 else 0x57)
-    } else 0
+    glass.rowMaterialTint = previewRowMaterialTint(wpFrames.firstOrNull(), appsInk)
     for (v in apps) ink(v, appsInk, fade = true)
     layout.rowLabel?.let { ink(it, appsInk, fade = true) }
     // Mono tile marks with no explicit tint take the row's ink too, not the theme colour: on a clear-glass
@@ -167,6 +162,35 @@ private fun MainActivity.bandHueBehind(view: View): Int? {
     val h = y1 - y0 + 1
     val px = IntArray(w * h)
     t.getPixels(px, 0, w, x0, y0, w, h)
+    return meanColour(px)
+}
+
+/**
+ * Estimates the main apps row's smoked Material Glass tint in a single pass. Uses the laid-out row band
+ * when available, or falls back to the lower-middle strip of [thumb] before layout / during wallpaper fades.
+ */
+internal fun MainActivity.previewRowMaterialTint(thumb: Bitmap? = wpFrames.firstOrNull(), inkColor: Int = appsInk): Int {
+    val rowBand = layout.appScroll?.takeIf { it.isShown && it.width > 0 && it.height > 0 }
+        ?: homeApps.host?.takeIf { it.isShown && it.width > 0 && it.height > 0 }
+    val laidOutHue = if (thumb == null || thumb === wpFrames.firstOrNull()) rowBand?.let { bandHueBehind(it) } else null
+    val bandHue = laidOutHue ?: thumb?.let { bandHueFromThumb(it) } ?: return 0
+    val rowDark = if (laidOutHue != null) {
+        Color.luminance(inkColor) > 0.5f
+    } else {
+        val lum = (Color.red(bandHue) * 299 + Color.green(bandHue) * 587 + Color.blue(bandHue) * 114) / 255000f
+        lum < 0.55f
+    }
+    return glassHue(bandHue, rowDark, if (rowDark) 0x66 else 0x57)
+}
+
+private fun bandHueFromThumb(thumb: Bitmap): Int? {
+    if (thumb.width <= 0 || thumb.height <= 0) return null
+    val y0 = (thumb.height * 0.48f).toInt().coerceIn(0, thumb.height - 1)
+    val y1 = (thumb.height * 0.72f).toInt().coerceIn(y0, thumb.height - 1)
+    val h = y1 - y0 + 1
+    val w = thumb.width
+    val px = IntArray(w * h)
+    thumb.getPixels(px, 0, w, 0, y0, w, h)
     return meanColour(px)
 }
 

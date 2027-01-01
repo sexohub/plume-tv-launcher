@@ -172,6 +172,10 @@ import dev.plume.wallpaper.refreshShows
 import dev.plume.wallpaper.nextPhoto
 import dev.plume.wallpaper.showPhotoPreview
 import dev.plume.wallpaper.endWallPreview
+import dev.plume.wallpaper.importWallpaperUri
+import dev.plume.wallpaper.pickUploads
+import dev.plume.wallpaper.setWallpaper
+import dev.plume.wallpaper.wallpaperDir
 import dev.plume.settings.unlock
 import dev.plume.settings.openLauncherSettings
 import dev.plume.cue.overlayOn
@@ -561,6 +565,16 @@ class MainActivity : Activity() {
             if (settingsScrim.visibility == View.VISIBLE) closeLauncherSettings()
             if (recentAppsRequested || allApps.visibility != View.VISIBLE || recents.isOpen) openAllApps(recentAppsRequested)
         }
+        consumeImportedWallpaper(intent)
+    }
+
+    private fun consumeImportedWallpaper(i: Intent?) {
+        val choice = i?.getStringExtra(SetWallpaperActivity.EXTRA_APPLY_WALLPAPER) ?: return
+        i.removeExtra(SetWallpaperActivity.EXTRA_APPLY_WALLPAPER)
+        if (!choice.startsWith("file:")) return
+        val name = choice.removePrefix("file:")
+        if (name.isBlank() || name.contains('/') || name.contains('\\')) return
+        setWallpaper(dark, choice)
     }
 
     /** Auto theme flips at sunrise and sunset (or 7:00 and 19:00) even while the home screen just sits there. */
@@ -582,13 +596,31 @@ class MainActivity : Activity() {
         else toast(getString(R.string.photos_permission), long = true)
     }
 
-    @Deprecated("Only used for the default-home role request and the TV's own installer")
+    @Deprecated("Only used for the default-home role request, image picker, and the TV's own installer")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         if (code == INSTALL_REQUEST) installerClosed()
         if (code == ROLE_REQUEST && settingsScrim.visibility == View.VISIBLE) renderSettings(R.string.default_launcher)
         if (code == ROLE_REQUEST && setupStep == 1) {
             setupStep = 0
             afterHomeRole()
+        }
+        if (code == PICK_WALLPAPER_REQUEST && result == RESULT_OK) {
+            val uri = data?.data ?: return toast(getString(R.string.wallpaper_import_failed), long = true)
+            val forDark = pickWallpaperForDark
+            io.execute {
+                val saved = wallpaperDir()?.let { importWallpaperUri(contentResolver, uri, it) }
+                ui.post {
+                    if (isDestroyed) return@post
+                    if (saved == null) {
+                        toast(getString(R.string.wallpaper_import_failed), long = true)
+                    } else {
+                        val choice = "file:${saved.name}"
+                        setWallpaper(forDark, choice)
+                        toast(getString(R.string.wallpaper_set_done))
+                        if (settingsScrim.visibility == View.VISIBLE) pickUploads(forDark, choice)
+                    }
+                }
+            }
         }
     }
 
@@ -680,6 +712,7 @@ class MainActivity : Activity() {
         // Home pressed in Android's settings means home, not settings; the screensaver's end comes in as Home too.
         if (intent.hasCategory(Intent.CATEGORY_HOME) && !prefs.getBoolean("return_dream", false)) prefs.edit().remove("return_settings").apply()
         if (intent.action == UPDATE_STATUS) return installStatus(intent)
+        if (intent.hasExtra(SetWallpaperActivity.EXTRA_APPLY_WALLPAPER)) return consumeImportedWallpaper(intent)
         if (allAppsIntent(intent) || intent.getBooleanExtra(Remap.OPEN_RECENT_APPS, false)) return // onResume handles new and existing activities
         if (fakeSetup(intent)) return
         if (homeTest != 0 && intent.hasCategory(Intent.CATEGORY_HOME)) { // the Home press reached us: setup works
@@ -710,7 +743,7 @@ class MainActivity : Activity() {
         when {
             photoPreview != null -> finishPhotoPreview(false)
             settingsScrim.visibility == View.VISIBLE -> pageBack?.invoke() ?: closeLauncherSettings()
-            allApps.visibility == View.VISIBLE && recents.isOpen && homeApps.animationsOn() && ValueAnimator.areAnimatorsEnabled() ->
+            allApps.visibility == View.VISIBLE && recents.isOpen && homeApps.animationsOn() && homeApps.animationsAllowed() ->
                 recentWindows.leave { if (recents.isOpen) closeAllApps() }
             allApps.visibility == View.VISIBLE -> closeAllApps()
             isl.cue.isFocused -> isl.back()
@@ -898,6 +931,7 @@ class MainActivity : Activity() {
     }
 
     internal var upload: UploadServer? = null
+    internal var pickWallpaperForDark = false
 
     internal val settingsScrim by lazy { findViewById<View>(R.id.settingsScrim) }
     internal val settingsList by lazy { findViewById<LinearLayout>(R.id.settingsList) }
@@ -1422,6 +1456,7 @@ class MainActivity : Activity() {
         const val WRITE_SECURE = "android.permission.WRITE_SECURE_SETTINGS"
         const val ROLE_REQUEST = 2
         const val INSTALL_REQUEST = 4
+        const val PICK_WALLPAPER_REQUEST = 5
         val ROW_ALIGN = linkedMapOf( // setting -> its name, and the row's gravity in the scroller
             "left" to (R.string.align_left to Gravity.START),
             "centre" to (R.string.align_centre to Gravity.CENTER_HORIZONTAL),

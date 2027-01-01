@@ -489,6 +489,11 @@
     <string name="wall_tv_photos_detail">Explora carpetas o crea una presentación</string>
     <string name="wall_phone_detail">Escanea un código QR para enviar fotos o vídeos</string>
     <string name="wall_open_folder_hint">Pulsa OK para abrir la carpeta.</string>
+    <string name="pick_local_image">Elegir imagen del dispositivo</string>
+    <string name="pick_local_image_detail">Selecciona una foto guardada en esta TV o USB</string>
+    <string name="pick_local_image_unavailable">Esta TV no tiene selector de archivos. Usa Añadir desde el teléfono o comparte una imagen con Plume.</string>
+    <string name="wallpaper_import_failed">No se pudo usar esa imagen como fondo.</string>
+    <string name="wallpaper_set_done">Fondo actualizado.</string>
     <string name="cards_rows">Filas</string>
     <string name="cards_mixed">Mezcladas</string>
     <string name="cards_title">Por título</string>

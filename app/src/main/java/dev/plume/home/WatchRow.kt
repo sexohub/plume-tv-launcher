@@ -69,7 +69,9 @@ import dev.plume.home.style
 import dev.plume.ui.CrossfadeLabel
 import dev.plume.ui.SnapScrollView
 import dev.plume.ui.decode
+import dev.plume.ui.cancelTween
 import dev.plume.ui.dp
+import dev.plume.ui.runTween
 import java.io.IOException
 import java.io.InputStream
 import java.lang.ref.WeakReference
@@ -323,7 +325,7 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
             watchTitle.compoundDrawablePadding = dp(8)
             watchTitle.setOnFocusChangeListener { _, focused ->
                 watchTitle.chip = focused
-                watchTitle.animate().alpha(if (focused) 1f else titleAlpha).setDuration(look.focus.duration).start()
+                watchTitle.runTween(homeApps.animationsAllowed(), homeApps.forceAnimationsOn(), look.focus.duration, alpha = if (focused) 1f else titleAlpha)
                 showTitle()
             }
             (watchTitle.parent as ViewGroup).clipChildren = false // the chip can shrink past the label's new width
@@ -629,9 +631,10 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
             frame.setTag(R.id.watchRow, p) // holding OK hides it (see onHold)
             frame.contentDescription = p.title
             val icon = sourceIcon(p.pkg)
-            bar.setProgress(p.progress, fade && ValueAnimator.areAnimatorsEnabled())
+            val animOn = homeApps.animationsAllowed()
+            bar.setProgress(p.progress, fade && animOn)
             bar.visibility = if (p.progress > 0) View.VISIBLE else View.INVISIBLE
-            val slide = fade && ValueAnimator.areAnimatorsEnabled()
+            val slide = fade && animOn
             val dx = switchX * dp(SLIDE).toFloat()
             val dy = switchY * dp(SLIDE).toFloat()
             fun swap(v: View, rest: Float, after: Long, set: () -> Unit) = if (slide) slideSwap(v, rest, delay + after, dx, dy, set) else set()
@@ -664,14 +667,31 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
      */
     internal fun slideSwap(v: View, rest: Float, delay: Long, dx: Float, dy: Float, set: () -> Unit) {
         with(a) {
-            v.animate().cancel()
-            v.animate().translationX(-dx).translationY(-dy).alpha(0f).setStartDelay(delay).setDuration(SLIDE_OUT_MS)
-                .setInterpolator(android.view.animation.AccelerateInterpolator()).withEndAction {
-                    set()
-                    v.translationX = dx; v.translationY = dy
-                    v.animate().translationX(0f).translationY(0f).alpha(rest).setStartDelay(0).setDuration(CARD_SLIDE_MS - SLIDE_OUT_MS)
-                        .setInterpolator(CrossfadeLabel.EASE).withEndAction(null).start()
-                }.start()
+            val animOn = homeApps.animationsAllowed()
+            val force = homeApps.forceAnimationsOn()
+            v.cancelTween()
+            v.runTween(
+                animate = animOn,
+                force = force,
+                durationMs = SLIDE_OUT_MS,
+                startDelayMs = delay,
+                interpolator = android.view.animation.AccelerateInterpolator(),
+                translationX = -dx,
+                translationY = -dy,
+                alpha = 0f,
+            ) {
+                set()
+                v.translationX = dx; v.translationY = dy
+                v.runTween(
+                    animate = animOn,
+                    force = force,
+                    durationMs = CARD_SLIDE_MS - SLIDE_OUT_MS,
+                    interpolator = CrossfadeLabel.EASE,
+                    translationX = 0f,
+                    translationY = 0f,
+                    alpha = rest,
+                )
+            }
         }
     }
 
@@ -695,11 +715,16 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
                 val col = watchRow.getChildAt(i)
                 if (col.hasFocus() && kept > 0) (watchRow.getChildAt(kept - 1) as? ViewGroup)?.getChildAt(0)?.requestFocus()
                 col.tag = FADING
-                col.animate().alpha(0f).setDuration(SWAP_OUT_MS).withEndAction { watchRow.removeView(col) }.start()
+                col.runTween(homeApps.animationsAllowed(), homeApps.forceAnimationsOn(), SWAP_OUT_MS, alpha = 0f) { watchRow.removeView(col) }
             }
             val before = watchRow.childCount
             addCardsTo(3)
-            for (i in before until watchRow.childCount) watchRow.getChildAt(i).apply { alpha = 0f; animate().alpha(1f).setStartDelay(i * STAGGER_MS).setDuration(CARD_SLIDE_MS).start() }
+            val animOn = homeApps.animationsAllowed()
+            val force = homeApps.forceAnimationsOn()
+            for (i in before until watchRow.childCount) watchRow.getChildAt(i).apply {
+                alpha = if (animOn) 0f else 1f
+                runTween(animOn, force, CARD_SLIDE_MS, startDelayMs = i * STAGGER_MS, alpha = 1f)
+            }
             placeRow(animate = false)
             watchRow.post { fitInk() }
             val key = watchKey
@@ -783,14 +808,15 @@ class WatchRow(private val a: MainActivity, internal val host: LinearLayout?, in
             v.setTag(R.id.poster_loaded, uri)
             val next = BitmapDrawable(resources, bmp)
             val old = v.drawable.let { if (it is TransitionDrawable) it.getDrawable(1) else it }
-            if (old == null || !ValueAnimator.areAnimatorsEnabled()) {
+            if (old == null || !homeApps.animationsAllowed()) {
                 v.setImageDrawable(next)
                 return
             }
             val fade = TransitionDrawable(arrayOf(old, next)).apply { isCrossFadeEnabled = true }
             v.setImageDrawable(fade)
-            // TransitionDrawable does not apply the system duration scale; match the text's ValueAnimator.
-            val duration = (POSTER_FADE_MS * Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)).toLong()
+            // TransitionDrawable does not apply the system duration scale; match the text's animation speed.
+            val sysScale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            val duration = (POSTER_FADE_MS * (if (homeApps.forceAnimationsOn() && sysScale <= 0f) 1f else sysScale)).toLong()
             fade.startTransition(duration.toInt())
             ui.postDelayed({ if (!isDestroyed && v.drawable === fade) v.setImageDrawable(next) }, duration)
         }
