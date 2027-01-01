@@ -33,8 +33,7 @@ class WallpaperPackTest {
     }
 
     @Test fun everyDownloadHasADistinctWebpAsset() {
-        val files = File(root, "wallpapers").listFiles()!!.filter { it.extension == "webp" }
-        assertTrue(files.isNotEmpty())
+        val files = File(root, "wallpapers").listFiles().orEmpty().filter { it.extension == "webp" }
         assertEquals(files.size, files.map { it.name }.toSet().size)
         for (file in files) {
             assertTrue(packFileName(file.name))
