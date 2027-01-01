@@ -11,7 +11,7 @@ import android.widget.Toast
 import dev.plume.wallpaper.importWallpaperUri
 
 /**
- * Translucent share target for `ACTION_SEND` (`image/*`). Imports the shared image into Plume's
+ * Translucent share target for `ACTION_SEND` (image MIME types). Imports the shared image into Plume's
  * wallpaper directory off the UI thread and hands it to [MainActivity] without disrupting Home state.
  */
 class SetWallpaperActivity : Activity() {
